@@ -3,7 +3,8 @@ import { useStore } from '../state/store'
 import { getForecastCurve, getTravel } from '../data/api'
 import { fmtHour, fmtSpan, openStatus } from '../data/hours'
 import { ACCURACY_LABEL, CATEGORY_LABEL, METHOD_LABEL } from '../data/registry'
-import { INDOOR_404, indoorRoute, searchableRooms } from '../data/indoor'
+import { indoorRoute, searchableRooms } from '../data/indoor'
+import { getRoomAvailability, type RoomAvailability } from '../data/rooms'
 import { routeBetween, type WalkRoute } from '../data/walk'
 import { walkMinutes } from '../geo'
 import type { Forecast, Sourced, ScheduledActivity } from '../data/types'
@@ -22,11 +23,17 @@ export default function BuildingPanel() {
   const exploded = useStore((s) => s.exploded)
   const floor = useStore((s) => s.floor)
   const indoor = useStore((s) => s.indoor)
+  const interior = useStore((s) => s.interior)
+  const inside = useStore((s) => s.inside)
+  const roomSel = useStore((s) => s.room)
+  const [avail, setAvail] = useState<Sourced<RoomAvailability[]> | null>(null)
   const b = id ? registry?.byId.get(id) : null
   const [curve, setCurve] = useState<Sourced<Forecast>[]>([])
   const [travel, setTravel] = useState<{ from: string; route: WalkRoute; backend: { duration_seconds: number | null; provider: string } | null } | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+
+  useEffect(() => { if (b && interior) getRoomAvailability(b, interior, new Date()).then(setAvail) }, [b?.id, interior])
 
   const status = useMemo(() => openStatus(b?.hoursKey, now), [b, now])
   const activities = useMemo(() => (schedule?.data.alternatives[alternative]?.activities ?? []).filter((a) => a.facility_id === b?.facilityId), [schedule, alternative, b])
@@ -53,12 +60,12 @@ export default function BuildingPanel() {
 
   if (!b) return null
   const g = b.geometry
-  const isHero = b.model.kind === 'hero'
+  const isHero = Boolean(b.geometry)
   const occ = curve.length ? analyse(curve, status.data.today?.span ?? null) : null
   const fraction = curve[0]?.data.unit !== 'minutes'
-  const rooms = isHero ? searchableRooms(INDOOR_404) : []
+  const rooms = interior ? searchableRooms(interior).slice(0, 60) : []
   const matches = query ? rooms.filter((r) => r.label!.toLowerCase().includes(query.toLowerCase())) : rooms
-  const route = indoor.target ? indoorRoute(INDOOR_404, 'entrance', indoor.target, indoor.accessible) : null
+  const route = interior && indoor.target ? indoorRoute(interior, 'entrance', indoor.target, indoor.accessible) : null
   const bestSlot = occ?.quiet.find((q) => q.h > (now.getHours() + now.getMinutes() / 60)) ?? occ?.quiet[0]
   const minutes = travel?.backend?.duration_seconds ? travel.backend.duration_seconds / 60 : travel ? walkMinutes(travel.route.meters) : null
 
@@ -80,11 +87,11 @@ export default function BuildingPanel() {
       <header className="bp__head">
         <div className="bp__eyebrow">
           <span className="mono">{CATEGORY_LABEL[b.category]}</span>
-          <span className="mono muted">{b.campus === 'manhattan' ? 'A · Washington Sq' : 'B · Downtown Brooklyn'}</span>
+          <span className="mono muted">{b.campus === 'manhattan' ? 'Washington Square' : b.campus === 'brooklyn' ? 'Downtown Brooklyn' : 'NYU, citywide'}</span>
         </div>
         <h2>{b.name}</h2>
         <p className="bp__addr mono">{b.address}</p>
-        <button className="icon-btn bp__close" aria-label="Close" onClick={() => { const s = useStore.getState(); s.select(null); s.fly(s.campus ? { kind: 'campus', campus: s.campus } : { kind: 'overview' }) }}>×</button>
+        <button className="icon-btn bp__close" aria-label="Close" onClick={() => useStore.getState().select(null)}>×</button>
       </header>
 
       <div className="bp__status">
@@ -153,58 +160,84 @@ export default function BuildingPanel() {
           {added && <p className="note">Added to this device only — schedule sync needs the backend optimizer.</p>}
         </Section>
 
-        {isHero && (
-          <Section index="04" title="Floors" aside={<StatusChip status="illustrative" title={INDOOR_404.note} />}>
+        {isHero && interior && (
+          <Section index="04" title="Floors" aside={<StatusChip status={b.floors?.status ?? b.geometry?.floorsStatus ?? 'estimated'} title={b.floors?.source ?? 'Floor count from MapPLUTO where available, otherwise height ÷ 3.8 m'}>{interior.levels.length} floors</StatusChip>}>
             <div className="floors">
-              <button className={`seg${exploded ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); s.set({ exploded: !s.exploded, floor: null }); s.fly({ kind: 'building', id: b.id }) }}>
-                {exploded ? 'Assemble' : 'Explode levels'}
-              </button>
-              {INDOOR_404.levels.map((l) => (
-                <button key={l.index} className={`seg${floor === l.index ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); const f = s.floor === l.index ? null : l.index; s.set({ floor: f }); s.fly({ kind: 'building', id: b.id, floor: f }) }}>
-                  L{l.index + 1}
-                </button>
-              ))}
+              <button className={`seg${exploded ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); s.set({ exploded: !s.exploded, floor: null, inside: false }); s.fly({ kind: 'building', id: b.id }) }}>{exploded ? 'Stack' : 'Separate floors'}</button>
+              {floor !== null && <button className={`seg${inside ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); const next = !s.inside; s.set({ inside: next, exploded: false }); s.fly(next ? { kind: 'inside', id: b.id, floor: floor } : { kind: 'building', id: b.id, floor }) }}>{inside ? 'Leave inside view' : 'Inside view'}</button>}
             </div>
-            <label className="search">
-              <span className="mono">Find room</span>
-              <input value={query} placeholder="Dance Studio, lockers…" onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <ul className="rooms">
-              {matches.map((r) => (
-                <li key={r.id}>
-                  <button className={indoor.target === r.id ? 'is-on' : ''} onClick={() => {
-                    const s = useStore.getState()
-                    s.set({ indoor: { ...s.indoor, target: r.id }, exploded: true, floor: null })
-                    s.fly({ kind: 'building', id: b.id })
-                  }}>
-                    <span>{r.label}</span><span className="mono muted">L{r.level + 1}</span>
+            <ol className="stack" aria-label="Floors">
+              {[...interior.levels].reverse().slice(0, 60).map((l) => (
+                <li key={l.index}>
+                  <button className={floor === l.index ? 'is-on' : ''} onClick={() => { const s = useStore.getState(); const f = s.floor === l.index ? null : l.index; s.set({ floor: f, exploded: false, inside: false, room: null }); s.fly({ kind: 'building', id: b.id, floor: f }) }}
+                    onDoubleClick={() => { const s = useStore.getState(); s.set({ floor: l.index, exploded: false, inside: true }); s.fly({ kind: 'inside', id: b.id, floor: l.index }) }}>
+                    <span className="num">{String(l.index + 1).padStart(2, '0')}</span>
+                    <span>{l.label}</span>
+                    <span className="muted">{interior.zones.filter((z) => z.level === l.index && z.kind !== 'core').length} spaces</span>
                   </button>
                 </li>
               ))}
-            </ul>
+            </ol>
+            <label className="search">
+              <span>Find a room</span>
+              <input value={query} placeholder="Room number or type" onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            {query && (
+              <ul className="rooms">
+                {matches.slice(0, 8).map((r) => (
+                  <li key={r.id}>
+                    <button className={indoor.target === r.id ? 'is-on' : ''} onClick={() => {
+                      const s = useStore.getState()
+                      s.set({ indoor: { ...s.indoor, target: r.id }, floor: r.level, exploded: false, inside: false, room: r.label ?? null })
+                      s.fly({ kind: 'building', id: b.id, floor: r.level })
+                    }}>
+                      <span>{r.label}</span><span className="muted num">{interior.levels[r.level]?.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <label className="toggle">
               <input type="checkbox" checked={indoor.accessible} onChange={(e) => useStore.getState().set({ indoor: { ...indoor, accessible: e.target.checked } })} />
               <span>Step-free route</span>
             </label>
             {route && (
               <ol className="steps">
-                <li>Enter from Lafayette Street</li>
-                {route.steps.map((s, i) => <li key={i}>{s}</li>)}
+                <li>Enter at the main entrance</li>
+                {route.steps.map((st, i) => <li key={i}>{st}</li>)}
               </ol>
             )}
-            <p className="note">{INDOOR_404.note}</p>
+            {roomSel && <p className="sel-room">Selected · <strong>{roomSel}</strong></p>}
+            <p className="note">{interior.note}</p>
+          </Section>
+        )}
+
+        {avail && (avail.data.length > 0 || avail.status !== 'unavailable') && (
+          <Section index="05" title="Rooms" aside={<StatusChip status={avail.status} title={avail.source} />}>
+            <ul className="avail">
+              {avail.data.map((r) => (
+                <li key={r.roomId}>
+                  <button className={roomSel === r.label ? 'is-on' : ''} onClick={() => { const s = useStore.getState(); s.set({ room: r.label, floor: r.level, exploded: false }); s.fly({ kind: 'building', id: b.id, floor: r.level }) }}>
+                    <span className="avail__name">{r.label}</span>
+                    <span className="muted num">{r.capacity ? `${r.capacity} seats` : ''}</span>
+                    <span className="avail__slots">{r.slots.map((sl) => <i key={sl.start} className={sl.free ? 'is-free' : ''} title={`${timeOf(sl.start)} ${sl.free ? 'free' : 'taken'}`} />)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="note">{avail.source}. Booking needs your NYU login on LibCal; DAO never books without your confirmation.</p>
           </Section>
         )}
 
         {b.amenities && b.amenities.length > 0 && (
-          <Section index={isHero ? '05' : '04'} title="Facilities">
+          <Section index="06" title="Facilities">
             <ul className="amen">
               {b.amenities.map((a) => <li key={a.label}><span>{a.label}</span><StatusChip status={a.status} title={a.note} /></li>)}
             </ul>
           </Section>
         )}
 
-        <Section index={isHero ? '06' : '05'} title="Model & data">
+        <Section index="07" title="Model & data">
           <dl className="facts facts--grid">
             <div><dt>Model</dt><dd>{ACCURACY_LABEL[b.model.accuracy] ?? b.model.accuracy}</dd></div>
             {g && <div><dt>Roof height</dt><dd>{g.heightM.toFixed(1)} m <StatusChip status="measured" /></dd></div>}
@@ -215,7 +248,7 @@ export default function BuildingPanel() {
             {b.accessibility && <div><dt>Access</dt><dd><StatusChip status={b.accessibility.status} title={b.accessibility.note} /></dd></div>}
           </dl>
           {g?.note && <p className="note">{g.note}</p>}
-          {isHero && <p className="note">Facade composition, materials and openings are generated from the measured footprint and roof heights; they are not photo-verified.</p>}
+          {isHero && <p className="note">Massing and floor count are measured; facade pattern, materials and interiors are generated by construction era and are not photo-verified.</p>}
           <ul className="prov">
             {b.provenance.map((p) => <li key={p.url}><a href={p.url} target="_blank" rel="noreferrer">{p.label} ↗</a>{p.retrieved && <span className="mono muted">{p.retrieved}</span>}</li>)}
           </ul>

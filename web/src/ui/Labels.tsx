@@ -4,8 +4,7 @@ import { useAnchor } from '../scene/anchors'
 import { useForecasts, campusRegions } from '../scene/Overlays'
 import { openStatus } from '../data/hours'
 import { frameToWorld } from '../scene/heroGeometry'
-import { GAP, UPPER_LIFT } from '../scene/HeroBuilding'
-import { INDOOR_404 } from '../data/indoor'
+import { levelY } from '../scene/HeroBuilding'
 import type { Building } from '../data/types'
 
 function Anchored({ x, y, z, className, children }: { x: number; y: number; z: number; className?: string; children: React.ReactNode }) {
@@ -43,28 +42,34 @@ function Pin({ b, index }: { b: Building; index: number }) {
 
 function HeroLabels() {
   const layout = useStore((s) => s.heroLayout)
-  const exploded = useStore((s) => s.exploded && s.selectedId === INDOOR_404.buildingId)
-  const floor = useStore((s) => (s.selectedId === INDOOR_404.buildingId ? s.floor : null))
+  const interior = useStore((s) => s.interior)
+  const exploded = useStore((s) => s.exploded)
+  const floor = useStore((s) => s.floor)
+  const inside = useStore((s) => s.inside)
+  const room = useStore((s) => s.room)
   const target = useStore((s) => s.indoor.target)
-  if (!layout || (!exploded && floor === null)) return null
-  const facility = 3
-  const levelY = (i: number) => layout.levelBase[i] + 0.9 + (exploded ? (i < facility ? i * GAP : facility * GAP + UPPER_LIFT) : 0)
-  const active = INDOOR_404.nodes.find((n) => n.id === target)?.label
+  if (!layout || !interior || (!exploded && floor === null)) return null
+  const y = (i: number) => levelY(layout, i, { exploded }) + (inside ? 2.2 : 0.9)
+  const active = interior.nodes.find((n) => n.id === target)?.label
+  const levels = interior.levels.filter((l) => (floor === null ? l.index < 40 : floor === l.index))
+  const zones = interior.zones.filter((z) => z.kind !== 'core' && (floor === null ? exploded && z.level < 12 : floor === z.level))
   return (
     <>
-      {INDOOR_404.levels.filter((l) => floor === null || floor === l.index).map((l) => {
-        const p = frameToWorld(layout.frame, -4, -4)
+      {!inside && levels.map((l) => {
+        const p = frameToWorld(layout.frame, layout.frame.u0 - 3, layout.frame.v0 - 3)
         return (
-          <Anchored key={'lv' + l.index} x={p.x} y={levelY(l.index)} z={p.y}>
-            <div className="level-tag"><span>{String(l.index + 1).padStart(2, '0')}</span>{l.label}</div>
+          <Anchored key={'lv' + l.index} x={p.x} y={y(l.index)} z={p.y}>
+            <button className="level-tag" onClick={() => { const s = useStore.getState(); s.set({ floor: l.index, exploded: false, inside: false }); s.fly({ kind: 'building', id: interior.buildingId, floor: l.index }) }}>
+              <span>{String(l.index + 1).padStart(2, '0')}</span>{l.label}
+            </button>
           </Anchored>
         )
       })}
-      {INDOOR_404.zones.filter((z) => z.kind !== 'core' && (floor === null || floor === z.level)).map((z, i) => {
+      {zones.map((z, i) => {
         const p = frameToWorld(layout.frame, (z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2)
         return (
-          <Anchored key={'z' + i} x={p.x} y={levelY(z.level)} z={p.y}>
-            <div className={`zone-label${z.label === active ? ' is-active' : ''}`}>{z.label}</div>
+          <Anchored key={'z' + i} x={p.x} y={y(z.level)} z={p.y}>
+            <button className={`zone-label${z.label === active || z.label === room ? ' is-active' : ''}`} onClick={() => useStore.getState().set({ room: z.label })}>{z.label}</button>
           </Anchored>
         )
       })}
@@ -81,9 +86,11 @@ export default function Labels() {
   const schedule = useStore((s) => s.schedule)
   const alternative = useStore((s) => s.alternative)
   const dayRoute = useStore((s) => s.dayRoute)
+  useStore((s) => s.hoveredId)
   const regions = useMemo(() => (registry ? campusRegions(registry) : []), [registry])
   if (!registry) return null
-  const pins = registry.buildings.filter((b) => !b.parent)
+  const pins = registry.buildings.filter((b) => !b.parent && !b.id.startsWith('lot-'))
+  const hovered = useStore.getState().hoveredId
   const stops = new Map<string, { b: Building; n: number[] }>()
   ;(schedule?.data.alternatives[alternative]?.activities ?? []).forEach((a, i) => {
     const b = registry.byFacilityId.get(a.facility_id)
@@ -108,7 +115,18 @@ export default function Labels() {
           <div className="stop">{n.join('·')}</div>
         </Anchored>
       ))}
+      {hovered?.startsWith('lot-') && level !== 'building' && <LotTip id={hovered} />}
       <HeroLabels />
     </div>
+  )
+}
+
+function LotTip({ id }: { id: string }) {
+  const b = useStore((s) => s.registry?.byId.get(id))
+  if (!b) return null
+  return (
+    <Anchored x={b.x} y={(b.geometry?.heightM ?? 20) + 4} z={b.z}>
+      <div className="lot-tip"><strong>{b.name}</strong><span>{b.floors?.total ? `${b.floors.total} floors · ` : ''}NYU</span></div>
+    </Anchored>
   )
 }

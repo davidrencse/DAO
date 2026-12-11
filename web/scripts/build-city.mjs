@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const out = join(root, 'public', 'data')
 const API = 'https://data.cityofnewyork.us/resource/'
-const BOX = { s: 40.676, n: 40.748, w: -74.025, e: -73.96 }
+const BOX = { s: 40.4774, n: 40.9176, w: -74.2591, e: -73.7004 }
+const CAMPUS = { s: 40.676, n: 40.748, w: -74.025, e: -73.96 }
 const ORIGIN = { lat: 40.7125, lon: -73.993 }
 const TILE = 500
 const R = 6378137
@@ -20,6 +21,33 @@ const q = (v) => Math.round(v * 10)
 const [minX, maxZ] = project([BOX.w, BOX.s])
 const [maxX, minZ] = project([BOX.e, BOX.n])
 const RECT = { minX, maxX, minZ, maxZ }
+
+async function soqlPaged(id, params, onPage) {
+  let offset = 0
+  for (;;) {
+    const cacheFile = join(root, '.cache', `${id}-p${offset}.json`)
+    let page
+    try { page = JSON.parse(await readFile(cacheFile, 'utf8')) } catch {
+      const url = new URL(API + id + '.json')
+      for (const [k, v] of Object.entries({ ...params, $limit: 50000, $offset: offset, $order: ':id' })) url.searchParams.set(k, v)
+      let res
+      for (let attempt = 0; attempt < 5; attempt++) {
+        res = await fetch(url).catch(() => null)
+        if (res?.ok) break
+        await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)))
+      }
+      if (!res?.ok) throw new Error(`${id} page ${offset} failed: ${res?.status}`)
+      page = await res.json()
+      await mkdir(dirname(cacheFile), { recursive: true })
+      await writeFile(cacheFile, JSON.stringify(page))
+    }
+    onPage(page)
+    offset += page.length
+    process.stdout.write(`  ${id}: ${offset}\r`)
+    if (page.length < 50000) break
+  }
+  process.stdout.write('\n')
+}
 
 async function soql(id, params) {
   const cacheFile = join(root, '.cache', id + '-' + Buffer.from(JSON.stringify(params)).toString('base64url').slice(0, 40) + '.json')
@@ -130,6 +158,8 @@ function pointInRing(p, ring) {
 }
 
 function pointInPolygon(p, rings) {
+  const bb = rings.bb || (rings.bb = rings[0].reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]))
+  if (p[0] < bb[0] || p[1] < bb[1] || p[0] > bb[2] || p[1] > bb[3]) return false
   if (!pointInRing(p, rings[0])) return false
   for (let i = 1; i < rings.length; i++) if (pointInRing(p, rings[i])) return false
   return true
@@ -143,226 +173,242 @@ function segDist(p, a, b) {
 
 const flat = (ring) => ring.flatMap(([x, z]) => [q(x), q(z)])
 
+const inBox = (p, b) => { const [x0, z1] = project([b.w, b.s]), [x1, z0] = project([b.e, b.n]); return p[0] >= x0 && p[0] <= x1 && p[1] >= z0 && p[1] <= z1 }
+
+function edgeGrid(edges, cell) {
+  const g = new Map()
+  for (const e of edges) {
+    const x0 = Math.floor(Math.min(e[0][0], e[1][0]) / cell), x1 = Math.floor(Math.max(e[0][0], e[1][0]) / cell)
+    const z0 = Math.floor(Math.min(e[0][1], e[1][1]) / cell), z1 = Math.floor(Math.max(e[0][1], e[1][1]) / cell)
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x + ',' + z; if (!g.has(k)) g.set(k, []); g.get(k).push(e) }
+  }
+  return (p, maxRing = 4) => {
+    const cx = Math.floor(p[0] / cell), cz = Math.floor(p[1] / cell)
+    let best = Infinity
+    for (let r = 0; r <= maxRing; r++) {
+      for (let x = cx - r; x <= cx + r; x++) for (let z = cz - r; z <= cz + r; z++) {
+        if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) !== r) continue
+        for (const e of g.get(x + ',' + z) ?? []) best = Math.min(best, segDist(p, e[0], e[1]))
+      }
+      if (best < r * cell) break
+    }
+    return best
+  }
+}
+
 async function main() {
   await rm(join(out, 'tiles'), { recursive: true, force: true })
   await mkdir(join(out, 'tiles'), { recursive: true })
   const registry = JSON.parse(await readFile(join(root, 'src', 'registry', 'buildings.json'), 'utf8'))
 
-  console.log('PLUTO: NYU-owned lots')
+  console.log('PLUTO: NYU-owned lots (citywide)')
   const lots = await soql('64uk-42ks', {
-    $select: 'bbl,address,borough,numfloors,yearbuilt,bldgclass,latitude,longitude',
-    $where: `(upper(ownername) like '%NEW YORK UNIV%' OR upper(ownername) like 'NYU%') AND latitude between ${BOX.s} and ${BOX.n} AND longitude between ${BOX.w} and ${BOX.e}`,
+    $select: 'bbl,address,borough,numfloors,yearbuilt,bldgclass,latitude,longitude,bldgarea',
+    $where: `(upper(ownername) like '%NEW YORK UNIV%' OR upper(ownername) like 'NYU%') AND latitude IS NOT NULL`,
   })
   const nyuBbl = new Map(lots.map((l) => [String(Math.round(Number(l.bbl))), l]))
 
-  console.log('Shoreline (borough boundaries)')
+  console.log('Shoreline')
   const boros = await soql('gthc-hcne', { $select: 'the_geom,boroname' })
   const land = []
-  for (const b of boros) {
-    if (!['Manhattan', 'Brooklyn', 'Queens'].includes(b.boroname)) continue
-    for (const poly of b.the_geom.coordinates) {
-      const rings = poly.map((r) => cleanRing(r, 1.5)).map((r) => r && clipRing(r, RECT)).filter(Boolean)
-      if (!rings.length || Math.abs(ringArea(rings[0])) < 200) continue
-      land.push({ boro: b.boroname, rings })
-    }
+  for (const b of boros) for (const poly of b.the_geom.coordinates) {
+    const rings = poly.map((r) => cleanRing(r, 2.5)).filter(Boolean)
+    if (!rings.length || Math.abs(ringArea(rings[0])) < 400) continue
+    land.push({ boro: b.boroname, rings })
   }
   const shoreEdges = []
-  for (const l of land) for (const r of l.rings) for (let i = 0; i < r.length; i++) {
-    const a = r[i], b = r[(i + 1) % r.length]
-    const onRect = (p) => Math.abs(p[0] - RECT.minX) < 0.5 || Math.abs(p[0] - RECT.maxX) < 0.5 || Math.abs(p[1] - RECT.minZ) < 0.5 || Math.abs(p[1] - RECT.maxZ) < 0.5
-    if (!(onRect(a) && onRect(b))) shoreEdges.push([a, b])
-  }
+  for (const l of land) for (const r of l.rings) for (let i = 0; i < r.length; i++) shoreEdges.push([r[i], r[(i + 1) % r.length]])
+  const shoreDist = edgeGrid(shoreEdges, 250)
   const onLand = (p) => land.some((l) => pointInPolygon(p, l.rings))
-  const shoreDist = (p) => { let d = Infinity; for (const [a, b] of shoreEdges) d = Math.min(d, segDist(p, a, b)); return d }
 
   console.log('Parks')
-  const parkRows = await soql('enfh-gkve', { $select: 'multipolygon,name311,typecategory,acres', $where: within('multipolygon') })
+  const parkRows = await soql('enfh-gkve', { $select: 'multipolygon,name311,typecategory,acres' })
   const parks = []
   for (const p of parkRows) {
-    if (!p.multipolygon || Number(p.acres) < 0.05) continue
+    if (!p.multipolygon || Number(p.acres) < 0.3) continue
     for (const poly of p.multipolygon.coordinates) {
-      const rings = poly.map((r) => cleanRing(r, 1)).map((r) => r && clipRing(r, RECT)).filter(Boolean)
+      const rings = poly.map((r) => cleanRing(r, 2)).filter(Boolean)
       if (rings.length) parks.push({ name: p.name311, kind: p.typecategory, r: rings.map(flat) })
     }
   }
 
-  console.log('Street centerlines')
-  const streetRows = await soql('inkn-q76z', { $select: 'the_geom,rw_type,streetwidth,full_street_name,physicalid', $where: within('the_geom') })
-  const streets = []
-  const walkNodes = new Map()
-  const nodeXYZ = []
-  const walkEdges = []
-  const majorWater = []
+  console.log('Street centerlines (citywide)')
   const pending = []
-  for (const s of streetRows) {
-    const t = Number(s.rw_type)
-    if (![1, 2, 3, 6, 7, 9, 10].includes(t) || !s.the_geom) continue
-    for (const line of s.the_geom.coordinates) {
-      const pts = simplify(line.map(project), 0.6).filter((p) => p[0] >= minX && p[0] <= maxX && p[1] >= minZ && p[1] <= maxZ)
-      if (pts.length < 2) continue
-      pending.push({ t, w: Math.max(3, Number(s.streetwidth || 30) * FT), n: s.full_street_name, pts })
+  await soqlPaged('inkn-q76z', { $select: 'the_geom,rw_type,streetwidth,full_street_name' }, (rows) => {
+    for (const s of rows) {
+      const t = Number(s.rw_type)
+      if (![1, 2, 3, 6, 7, 9, 10].includes(t) || !s.the_geom) continue
+      for (const line of s.the_geom.coordinates) {
+        const pts = simplify(line.map(project), 0.8)
+        if (pts.length < 2) continue
+        pending.push({ t, w: Math.max(3, Number(s.streetwidth || 30) * FT), n: s.full_street_name, pts })
+      }
     }
-  }
+  })
+  console.log('  bridge elevations')
+  const majorWater = []
   for (const s of pending) {
     if (s.t !== 3) continue
     s.water = s.pts.map((p) => !onLand(p))
-    s.pts.forEach((p, i) => {
-      if (s.water[i]) {
-        const d = shoreDist(p)
-        if (d > 60) majorWater.push(p)
-      }
-    })
+    s.pts.forEach((p, i) => { if (s.water[i] && shoreDist(p) > 60) majorWater.push(p) })
   }
+  const waterGrid = edgeGrid(majorWater.map((p) => [p, p]), 300)
+  const tileStreets = new Map()
+  const walkNodes = new Map(), nodeXYZ = [], walkEdges = []
   for (const s of pending) {
     let ys = null
     if (s.t === 3) {
-      ys = s.pts.map((p, i) => {
-        if (s.water[i]) return Math.min(41, 5 + shoreDist(p) * 0.16)
-        let dm = Infinity
-        for (const m of majorWater) dm = Math.min(dm, Math.hypot(p[0] - m[0], p[1] - m[1]))
-        return Math.max(0, 41 - dm * 0.06)
-      })
+      ys = s.pts.map((p, i) => s.water[i] ? Math.min(41, 5 + shoreDist(p) * 0.16) : Math.max(0, 41 - waterGrid(p, 3) * 0.06))
+      if (ys.every((y) => y < 0.5)) ys = null
     }
     const named = s.t === 3 && MAIN_BRIDGE.test(s.n || '')
-    streets.push({ t: s.t, w: Math.round(s.w * 10) / 10, ...(named ? { n: s.n } : {}), p: s.pts.flatMap(([x, z]) => [q(x), q(z)]), ...(ys ? { y: ys.map((y) => Math.round(y * 10)) } : {}) })
-    const walkable = [1, 6, 7, 10].includes(s.t) || named
-    if (!walkable) continue
-    const key = (p) => `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`
+    const key = `${Math.floor(s.pts[0][0] / TILE)}_${Math.floor(s.pts[0][1] / TILE)}`
+    if (!tileStreets.has(key)) tileStreets.set(key, [])
+    tileStreets.get(key).push([s.t, Math.round(s.w * 10) / 10, s.pts.flatMap(([x, z]) => [q(x), q(z)]), ys ? ys.map((y) => Math.round(y * 10)) : 0])
+    if (!inBox(s.pts[0], CAMPUS) || !([1, 6, 7, 10].includes(s.t) || named)) continue
     const node = (p, y) => {
-      const k = key(p)
+      const k = `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`
       if (!walkNodes.has(k)) { walkNodes.set(k, nodeXYZ.length / 3); nodeXYZ.push(q(p[0]), Math.round((y || 0) * 10), q(p[1])) }
       return walkNodes.get(k)
     }
     let prev = node(s.pts[0], ys?.[0])
     for (let i = 1; i < s.pts.length; i++) {
       const cur = node(s.pts[i], ys?.[i])
-      const len = Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1])
-      if (cur !== prev) walkEdges.push(prev, cur, Math.round(len * 10))
+      if (cur !== prev) walkEdges.push(prev, cur, Math.round(Math.hypot(s.pts[i][0] - s.pts[i - 1][0], s.pts[i][1] - s.pts[i - 1][1]) * 10))
       prev = cur
     }
   }
-
   const towers = []
   const byBridge = new Map()
   for (const s of pending) {
     if (s.t !== 3 || !MAIN_BRIDGE.test(s.n || '')) continue
     const word = s.n.split(' ')[0]
     const name = word[0] + word.slice(1).toLowerCase() + ' Bridge'
-    for (let i = 1; i < s.pts.length; i++) {
-      if (s.water[i] !== s.water[i - 1]) {
-        const p = s.water[i] ? s.pts[i] : s.pts[i - 1]
-        if (!byBridge.has(name)) byBridge.set(name, [])
-        byBridge.get(name).push(p)
-      }
+    for (let i = 1; i < s.pts.length; i++) if (s.water[i] !== s.water[i - 1]) {
+      if (!byBridge.has(name)) byBridge.set(name, [])
+      byBridge.get(name).push(s.water[i] ? s.pts[i] : s.pts[i - 1])
     }
   }
   for (const [name, crossings] of byBridge) {
     if (crossings.length < 2) continue
     let a = crossings[0], b = crossings[1], best = 0
-    for (const p of crossings) for (const r of crossings) {
-      const d = Math.hypot(p[0] - r[0], p[1] - r[1])
-      if (d > best) { best = d; a = p; b = r }
-    }
-    const sideA = crossings.filter((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) < best / 2)
-    const sideB = crossings.filter((p) => Math.hypot(p[0] - b[0], p[1] - b[1]) < best / 2)
-    const mean = (ps) => [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]
-    const [ma, mb] = [mean(sideA), mean(sideB)]
+    for (const p of crossings) for (const r of crossings) { const d = Math.hypot(p[0] - r[0], p[1] - r[1]); if (d > best) { best = d; a = p; b = r } }
+    const mean = (ps) => [ps.reduce((t, p) => t + p[0], 0) / ps.length, ps.reduce((t, p) => t + p[1], 0) / ps.length]
+    const ma = mean(crossings.filter((p) => Math.hypot(p[0] - a[0], p[1] - a[1]) < best / 2)), mb = mean(crossings.filter((p) => Math.hypot(p[0] - b[0], p[1] - b[1]) < best / 2))
     const span = name.startsWith('Brooklyn') ? 486 : name.startsWith('Manhattan') ? 448 : 488
     const height = name.startsWith('Brooklyn') ? 84 : name.startsWith('Manhattan') ? 98 : 102
-    const mid = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2]
-    const len = Math.hypot(mb[0] - ma[0], mb[1] - ma[1])
+    const mid = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2], len = Math.hypot(mb[0] - ma[0], mb[1] - ma[1])
     const dir = [(mb[0] - ma[0]) / len, (mb[1] - ma[1]) / len]
-    const ta = [mid[0] - dir[0] * span / 2, mid[1] - dir[1] * span / 2]
-    const tb = [mid[0] + dir[0] * span / 2, mid[1] + dir[1] * span / 2]
-    towers.push({ name, a: [q(ta[0]), q(ta[1])], b: [q(tb[0]), q(tb[1])], h: height, deck: 41 })
+    towers.push({ name, a: [q(mid[0] - dir[0] * span / 2), q(mid[1] - dir[1] * span / 2)], b: [q(mid[0] + dir[0] * span / 2), q(mid[1] + dir[1] * span / 2)], h: height, deck: 41 })
   }
 
-  console.log('Building footprints')
-  const rows = await soql('5zhs-2jue', {
-    $select: 'the_geom,height_roof,ground_elevation,bin,base_bbl,construction_year,feature_code',
-    $where: within('the_geom'),
-  })
+  console.log('Building footprints (citywide)')
   const tiles = new Map()
-  const all = []
+  const nyuParts = new Map()
+  const registryPoints = registry.filter((e) => e.footprint?.lat).map((e) => ({ id: e.id, p: project([e.footprint.lon, e.footprint.lat]) }))
+  const registryHits = new Map()
+  const wantBins = new Set(registry.filter((e) => e.footprint?.bin).map((e) => e.footprint.bin))
+  const wantBbls = new Set(registry.filter((e) => e.footprint?.bbl).map((e) => e.footprint.bbl))
   let kept = 0, verts = 0
-  for (const b of rows) {
-    if (!b.the_geom || b.feature_code === '2110') continue
-    const h = Number(b.height_roof) * FT
-    if (!(h >= 2)) continue
-    const polys = []
-    for (const poly of b.the_geom.coordinates) {
-      const rings = poly.map((r) => cleanRing(r, 0.35)).filter(Boolean)
-      if (!rings.length || Math.abs(ringArea(rings[0])) < 6) continue
-      polys.push(rings)
+  await soqlPaged('5zhs-2jue', { $select: 'the_geom,height_roof,ground_elevation,bin,base_bbl,construction_year,feature_code' }, (rows) => {
+    for (const b of rows) {
+      if (!b.the_geom || b.feature_code === '2110') continue
+      const h = Number(b.height_roof) * FT
+      if (!(h >= 2)) continue
+      const polys = []
+      for (const poly of b.the_geom.coordinates) {
+        const rings = poly.map((r) => cleanRing(r, 0.4)).filter(Boolean)
+        if (!rings.length || Math.abs(ringArea(rings[0])) < 6) continue
+        polys.push(rings)
+      }
+      if (!polys.length) continue
+      const outer = polys[0][0]
+      const c = outer.reduce((t, p) => [t[0] + p[0] / outer.length, t[1] + p[1] / outer.length], [0, 0])
+      const bbl = String(Math.round(Number(b.base_bbl || 0)))
+      const bin = Number(b.bin) || 0
+      const year = Number(b.construction_year) || 0
+      const rec = { h: Math.round(h * 10), y: year, i: bin, f: nyuBbl.has(bbl) ? 1 : 0, p: polys.map((rs) => rs.map(flat)) }
+      const key = `${Math.floor(c[0] / TILE)}_${Math.floor(c[1] / TILE)}`
+      if (!tiles.has(key)) tiles.set(key, [])
+      tiles.get(key).push(rec)
+      kept++
+      verts += polys.reduce((t, rs) => t + rs.reduce((u, r) => u + r.length, 0), 0)
+      const part = { bin, heightM: Math.round(h * 10) / 10, year, groundM: Math.round(Number(b.ground_elevation) * FT * 10) / 10 || 0, bbl, c, rings: rec.p }
+      if (nyuBbl.has(bbl) || wantBbls.has(bbl)) { if (!nyuParts.has(bbl)) nyuParts.set(bbl, []); nyuParts.get(bbl).push(part) }
+      if (wantBins.has(bin)) registryHits.set('bin:' + bin, part)
+      for (const r of registryPoints) {
+        if (Math.abs(r.p[0] - c[0]) > 150 || Math.abs(r.p[1] - c[1]) > 150) continue
+        const inside = polys.some((rs) => pointInPolygon(r.p, rs))
+        const d = Math.hypot(c[0] - r.p[0], c[1] - r.p[1])
+        const prev = registryHits.get('pt:' + r.id)
+        if (inside) registryHits.set('pt:' + r.id, { ...part, method: 'point_in_footprint', d: -1 })
+        else if (d < 40 && (!prev || (prev.d >= 0 && d < prev.d))) registryHits.set('pt:' + r.id, { ...part, method: 'nearest_footprint', d })
+      }
     }
-    if (!polys.length) continue
-    const outer = polys[0][0]
-    const c = outer.reduce((s, p) => [s[0] + p[0] / outer.length, s[1] + p[1] / outer.length], [0, 0])
-    if (c[0] < minX || c[0] > maxX || c[1] < minZ || c[1] > maxZ) continue
-    const bbl = String(Math.round(Number(b.base_bbl || 0)))
-    const rec = { h: Math.round(h * 10), y: Number(b.construction_year) || 0, i: Number(b.bin) || 0, f: nyuBbl.has(bbl) ? 1 : 0, p: polys.map((rs) => rs.map(flat)) }
-    all.push({ rec, polys, bbl, c, h, ground: Number(b.ground_elevation) * FT || 0 })
-    const key = `${Math.floor(c[0] / TILE)}_${Math.floor(c[1] / TILE)}`
-    if (!tiles.has(key)) tiles.set(key, [])
-    tiles.get(key).push(rec)
-    kept++
-    verts += polys.reduce((s, rs) => s + rs.reduce((t, r) => t + r.length, 0), 0)
-  }
+  })
 
+  const floorsByBbl = new Map(lots.map((l) => [String(Math.round(Number(l.bbl))), Number(l.numfloors) || null]))
+  const extraBbls = [...wantBbls].filter((b) => !floorsByBbl.has(b))
+  if (extraBbls.length) {
+    const extra = await soql('64uk-42ks', { $select: 'bbl,numfloors', $where: `bbl in(${extraBbls.map((b) => `'${b}'`).join(',')})` })
+    for (const e of extra) floorsByBbl.set(String(Math.round(Number(e.bbl))), Number(e.numfloors) || null)
+  }
+  const shape = (parts, method, note, floors) => {
+    const main = [...parts].sort((x, y) => y.heightM - x.heightM)[0]
+    return {
+      bin: main.bin, bbl: main.bbl, heightM: main.heightM, groundM: main.groundM, year: main.year, method, ...(note ? { note } : {}),
+      centroid: [Math.round(parts.reduce((t, p) => t + p.c[0], 0) / parts.length * 10) / 10, Math.round(parts.reduce((t, p) => t + p.c[1], 0) / parts.length * 10) / 10],
+      rings: main.rings, floors: floors ?? null, floorsStatus: floors ? 'verified' : 'estimated',
+      parts: parts.map((p) => ({ bin: p.bin, heightM: p.heightM, rings: p.rings })),
+    }
+  }
   const registryGeometry = {}
   for (const entry of registry) {
     const src = entry.footprint
     if (!src) continue
-    let match = null, method = null
-    if (src.bin) {
-      match = all.find((a) => a.rec.i === src.bin) || null
-      method = match ? (src.note ? 'complex_footprint' : 'bin') : null
-    }
-    if (!match && src.bbl) {
-      const cands = all.filter((a) => a.bbl === src.bbl)
-      if (cands.length) { match = cands.sort((x, y) => y.h - x.h)[0]; method = 'bbl' }
-    }
-    if (!match && src.lat) {
-      const p = project([src.lon, src.lat])
-      match = all.find((a) => a.polys.some((rs) => pointInPolygon(p, rs)))
-      method = match ? 'point_in_footprint' : null
-      if (!match) {
-        let best = Infinity
-        for (const a of all) { const d = Math.hypot(a.c[0] - p[0], a.c[1] - p[1]); if (d < best) { best = d; match = a } }
-        method = best < 40 ? 'nearest_footprint' : null
-        if (!method) match = null
-      }
-    }
-    if (!match) { console.warn(`  unresolved footprint: ${entry.id}`); continue }
-    const siblings = method === 'bbl' ? all.filter((a) => a.bbl === match.bbl) : [match]
-    registryGeometry[entry.id] = {
-      bin: match.rec.i, bbl: match.bbl, heightM: Math.round(match.h * 10) / 10, groundM: Math.round(match.ground * 10) / 10,
-      centroid: [Math.round(match.c[0] * 10) / 10, Math.round(match.c[1] * 10) / 10], year: match.rec.y, rings: match.rec.p, method, ...(src.note ? { note: src.note } : {}),
-      parts: siblings.map((a) => ({ bin: a.rec.i, heightM: Math.round(a.h * 10) / 10, rings: a.rec.p })),
-    }
-    console.log(`  ${entry.id.padEnd(16)} ${method.padEnd(18)} BIN ${match.rec.i} h=${match.h.toFixed(1)}m year=${match.rec.y}`)
+    let parts = null, method = null
+    if (src.bin && registryHits.has('bin:' + src.bin)) { parts = [registryHits.get('bin:' + src.bin)]; method = src.note ? 'complex_footprint' : 'bin' }
+    else if (src.bbl && nyuParts.has(src.bbl)) { parts = nyuParts.get(src.bbl); method = 'bbl' }
+    else if (registryHits.has('pt:' + entry.id)) { const hit = registryHits.get('pt:' + entry.id); parts = [hit]; method = hit.method }
+    if (!parts) { console.warn(`  unresolved footprint: ${entry.id}`); continue }
+    const floors = floorsByBbl.get(parts[0].bbl) ?? null
+    registryGeometry[entry.id] = shape(parts, method, src.note, floors)
+    console.log(`  ${entry.id.padEnd(18)} ${method.padEnd(18)} parts ${parts.length} h=${parts[0].heightM}m floors ${floors ?? '?'}`)
+  }
+  const claimed = new Set(Object.values(registryGeometry).map((g) => g.bbl))
+  const lotGeometry = {}
+  for (const l of lots) {
+    const bbl = String(Math.round(Number(l.bbl)))
+    const parts = nyuParts.get(bbl)
+    if (!parts || claimed.has(bbl)) continue
+    lotGeometry[bbl] = { ...shape(parts, 'bbl', null, Number(l.numfloors) || null), address: l.address, borough: l.borough, bldgclass: l.bldgclass, lat: Number(l.latitude), lon: Number(l.longitude) }
   }
 
+  console.log('Writing tiles')
   const index = {}
-  for (const [key, list] of tiles) {
-    list.sort((a, b) => b.h - a.h)
-    index[key] = { n: list.length, h: list[0].h / 10 }
-    await writeFile(join(out, 'tiles', key + '.json'), JSON.stringify({ b: list }))
+  const keys = new Set([...tiles.keys(), ...tileStreets.keys()])
+  for (const key of keys) {
+    const list = (tiles.get(key) ?? []).sort((a, b) => b.h - a.h)
+    const lo = list.filter((r) => r.h >= 180).map((r) => ({ ...r, p: [r.p[0].slice(0, 1).map((ring) => { const pts = []; for (let i = 0; i < ring.length; i += 2) pts.push([ring[i] / 10, ring[i + 1] / 10]); const s2 = simplify([...pts, pts[0]], 1.5); s2.pop(); return s2.length >= 3 ? flat(s2) : ring })] }))
+    const st = tileStreets.get(key) ?? []
+    index[key] = { n: list.length, h: list.length ? list[0].h / 10 : 0, lo: lo.length }
+    await writeFile(join(out, 'tiles', key + '.json'), JSON.stringify({ b: list, s: st }))
+    await writeFile(join(out, 'tiles', key + '.lo.json'), JSON.stringify({ b: lo, s: st.filter((x) => x[0] === 2 || x[0] === 3 || x[1] > 18) }))
   }
   const generated = new Date().toISOString()
   const sources = [
-    { id: 'doitt-footprints', name: 'NYC Building Footprints (DoITT / OTI)', dataset: '5zhs-2jue', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/5zhs-2jue', status: 'measured' },
-    { id: 'borough-boundaries', name: 'Borough Boundaries, clipped to shoreline (DCP)', dataset: 'gthc-hcne', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/gthc-hcne', status: 'measured' },
+    { id: 'doitt-footprints', name: 'NYC Building Footprints (OTI)', dataset: '5zhs-2jue', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/5zhs-2jue', status: 'measured' },
+    { id: 'borough-boundaries', name: 'Borough Boundaries, shoreline-clipped (DCP)', dataset: 'gthc-hcne', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/gthc-hcne', status: 'measured' },
     { id: 'parks', name: 'Parks Properties (NYC Parks)', dataset: 'enfh-gkve', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/enfh-gkve', status: 'measured' },
     { id: 'cscl', name: 'NYC Street Centerline (CSCL)', dataset: 'inkn-q76z', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/inkn-q76z', status: 'measured' },
-    { id: 'pluto', name: 'MapPLUTO (DCP) — lot ownership', dataset: '64uk-42ks', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/64uk-42ks', status: 'measured' },
+    { id: 'pluto', name: 'MapPLUTO (DCP) — ownership & floors', dataset: '64uk-42ks', license: 'NYC Open Data Terms of Use', url: 'https://data.cityofnewyork.us/d/64uk-42ks', status: 'measured' },
   ]
-  await writeFile(join(out, 'meta.json'), JSON.stringify({ generated, origin: ORIGIN, bbox: BOX, rect: RECT, tileSize: TILE, tiles: index, sources, counts: { buildings: kept, vertices: verts, streets: streets.length, walkNodes: nodeXYZ.length / 3, nyuLots: lots.length } }))
+  await writeFile(join(out, 'meta.json'), JSON.stringify({ generated, origin: ORIGIN, bbox: BOX, rect: RECT, tileSize: TILE, tiles: index, sources, counts: { buildings: kept, vertices: verts, streets: pending.length, walkNodes: nodeXYZ.length / 3, nyuLots: lots.length } }))
   await writeFile(join(out, 'land.json'), JSON.stringify({ land: land.map((l) => ({ boro: l.boro, r: l.rings.map(flat) })), parks }))
-  await writeFile(join(out, 'streets.json'), JSON.stringify({ s: streets, towers }))
+  await writeFile(join(out, 'streets.json'), JSON.stringify({ s: [], towers }))
   await writeFile(join(out, 'walk.json'), JSON.stringify({ n: nodeXYZ, e: walkEdges }))
-  await writeFile(join(out, 'registry-geometry.json'), JSON.stringify({ generated, buildings: registryGeometry, lots: lots.map((l) => ({ bbl: String(Math.round(Number(l.bbl))), address: l.address, borough: l.borough, floors: Number(l.numfloors) || null, year: Number(l.yearbuilt) || null, lat: Number(l.latitude), lon: Number(l.longitude) })) }))
-  console.log(`buildings ${kept}, vertices ${verts}, tiles ${tiles.size}, streets ${streets.length}, walk nodes ${nodeXYZ.length / 3}, towers ${towers.length}, nyu lots ${lots.length}`)
+  await writeFile(join(out, 'registry-geometry.json'), JSON.stringify({ generated, buildings: registryGeometry, nyuLots: lotGeometry, lots: lots.map((l) => ({ bbl: String(Math.round(Number(l.bbl))), address: l.address, borough: l.borough, floors: Number(l.numfloors) || null, year: Number(l.yearbuilt) || null, lat: Number(l.latitude), lon: Number(l.longitude) })) }))
+  console.log(`buildings ${kept}, vertices ${verts}, tiles ${keys.size}, streets ${pending.length}, walk nodes ${nodeXYZ.length / 3}, towers ${towers.length}, nyu lots ${lots.length} (${Object.keys(lotGeometry).length} with geometry)`)
 }
 
 main().catch((e) => { console.error(e); process.exit(1) })
