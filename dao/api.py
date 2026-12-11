@@ -18,8 +18,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .catalog import NYU, entity_json, seed
+from .chat import ChatRequest, reply as chat_reply
 from .config import Settings
-from .day_inputs import CommitmentImport, PlanChoice, TaskIn, TaskPatch, choose_plan, chosen_plan, commitments, export_calendar, ingest_commitments, schedule_for, student_task, sync_todoist, task_json, todoist_project
+from .day_inputs import CommitmentImport, PlanChoice, publish_approved_plan, TaskIn, TaskPatch, choose_plan, chosen_plan, commitments, export_calendar, ingest_commitments, schedule_for, student_task, sync_todoist, task_json, todoist_project
 from .db import Artifact, Commitment, Entity, Record, Reservation, SourceState, Student, Task, database, now, stable, stamp
 from .events import discover, normalize_event, recommendations
 from .forecast import TARGETS, forecast, train_baseline, train_boosted
@@ -34,6 +35,10 @@ from .planning import DayPlanner, PlanMessage, plan_day
 from .reservations import LibCal, confirm, prepare
 from .schemas import ActivityRequest, ClassImport, ConfirmReservation, DayRequest, FeedbackIn, Interval, ObservationIn, Preferences, PrepareReservation, QuickPlanRequest, ReplanRequest, SimulateClosureRequest, Strict, TravelRequest
 from .temporal import expand_meeting, hours_for_day, is_open
+
+
+class TodoistTaskIn(Strict):
+    title: str = Field(min_length=1, max_length=300)
 
 
 class StudentIn(Strict):
@@ -182,6 +187,12 @@ def create_app(settings=None):
 
     prefix='/api/v1'
     public=[Depends(require_service)]
+
+    @app.post('/api/v1/chat', dependencies=public)
+    async def assistant_chat(body: ChatRequest):
+        return await chat_reply(body, settings)
+
+
     admin=[Depends(require_admin)]
 
     @app.get(prefix+'/universities',dependencies=public)
@@ -436,14 +447,53 @@ def create_app(settings=None):
         return task_json(row)
 
     async def refresh_todoist(session, student):
-        if not settings.todoist_token or not settings.todoist_project or settings.todoist_student!=student.id:
-            raise HTTPException(404,'Todoist is not connected for this student')
+        if not settings.todoist_token or not settings.todoist_project:
+            raise HTTPException(404,'Todoist connection is missing its server token or project')
         try:
             items=await todoist_project(settings.todoist_token,settings.todoist_project)
             return sync_todoist(session,student,items,settings.todoist_project)
         except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError):
             session.rollback()
             raise HTTPException(502,'Todoist refresh failed; existing tasks were retained')
+
+    @app.get(prefix+'/todoist/tasks', dependencies=public)
+    async def connected_todoist_tasks():
+        if not settings.todoist_token or not settings.todoist_project:
+            raise HTTPException(503, 'Configure the server Todoist token and project.')
+        try:
+            items = await todoist_project(settings.todoist_token, settings.todoist_project)
+            return [{'id': str(item['id']), 'external_id': str(item['id']), 'title': item['content'], 'source': 'todoist', 'status': 'open', 'estimated_minutes': None, 'due_on': (item.get('due') or {}).get('date')} for item in items if '[DAO_APPROVED_PLAN]' not in (item.get('description') or '')]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise HTTPException(502, 'Could not refresh Max’s Todoist. Try again.') from None
+
+    async def write_connected_task(body, task_id=None):
+        from urllib.parse import quote
+        if not body.title.strip():
+            raise HTTPException(422, 'Enter a task name.')
+        if not settings.todoist_token or not settings.todoist_project:
+            raise HTTPException(503, 'Todoist server connection is missing.')
+        async with httpx.AsyncClient(timeout=20, headers={'Authorization':'Bearer '+settings.todoist_token}) as client:
+            path = 'https://api.todoist.com/api/v1/tasks'
+            if task_id:
+                path += '/' + quote(task_id, safe='')
+                current = await client.get(path)
+                current.raise_for_status()
+                if str(current.json().get('project_id')) != settings.todoist_project:
+                    raise HTTPException(404, 'Task is not in Max’s shared project.')
+            payload = {'content':body.title.strip()}
+            if not task_id:
+                payload['project_id'] = settings.todoist_project
+            response = await client.post(path, json=payload)
+            response.raise_for_status()
+            return {'status':'saved','task':response.json()}
+
+    @app.post(prefix+'/todoist/tasks', dependencies=public, status_code=201)
+    async def add_connected_task(body:TodoistTaskIn):
+        return await write_connected_task(body)
+
+    @app.patch(prefix+'/todoist/tasks/{task_id}', dependencies=public)
+    async def edit_connected_task(task_id:str,body:TodoistTaskIn):
+        return await write_connected_task(body,task_id)
 
     @app.post(prefix+'/students/{student_id}/tasks/import/todoist',dependencies=public)
     async def import_todoist(student_id:str,session:DB,x_student_token:str|None=Header(default=None)):
@@ -485,7 +535,7 @@ def create_app(settings=None):
         chosen=tasks[:4]
         goals=body.activities or [ActivityRequest(id='quick-workout',title='Workout',kind='gym',duration_minutes=45)]
         zone=session.get(Entity,student.university_id).timezone
-        day=DayRequest(date=body.date,timezone=zone,activities=goals,task_ids=[r.id for r in chosen],default_task_minutes=45,allow_estimated_travel=True,allow_simulated_forecasts=False,use_default_activities=False,alternatives=2)
+        day=DayRequest(date=body.date,timezone=zone,activities=goals,task_ids=[r.id for r in chosen],default_task_minutes=45,allow_estimated_travel=True,allow_simulated_forecasts=False,use_default_activities=False,alternatives=3)
         result=await optimize(session,student,day,maps)
         return {**result,'date':str(body.date),'quick_plan':{'todoist':todoist,'selected':len(chosen),'remaining':len(tasks)-len(chosen)}}
 
@@ -527,8 +577,15 @@ def create_app(settings=None):
         return chosen_plan(session,get_student(student_id,session,x_student_token),day)
 
     @app.put(prefix+'/students/{student_id}/daily-plans/{day}',dependencies=public)
-    def put_daily_plan(student_id:str,day:date,body:PlanChoice,session:DB,x_student_token:str|None=Header(default=None)):
-        return choose_plan(session,get_student(student_id,session,x_student_token),day,body)
+    async def put_daily_plan(student_id:str,day:date,body:PlanChoice,session:DB,x_student_token:str|None=Header(default=None)):
+        plan = choose_plan(session,get_student(student_id,session,x_student_token),day,body)
+        if body.publish_todoist:
+            try:
+                plan['todoist'] = await publish_approved_plan(session,plan,settings)
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                session.rollback()
+                raise HTTPException(502, 'Plan saved in DAO. Sending to Todoist failed; retry approval.') from None
+        return plan
 
     @app.get(prefix+'/students/{student_id}/daily-plans/{day}/calendar.ics',dependencies=public)
     def daily_calendar(student_id:str,day:date,session:DB,x_student_token:str|None=Header(default=None)):

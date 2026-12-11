@@ -1,8 +1,9 @@
+import TodoList from './TodoList'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../state/store'
 import { buildDay, getBuildingPreferences, importClasses, listClasses, live, saveBuildingPreferences, type BuildingPreferences, type ClassRow, type Goal, type ImportResult } from '../data/api'
 import { readGoals, writeGoals } from '../data/goals'
-import { localPlan, readOrigin, type Origin } from '../data/local'
+import { readOrigin, type Origin } from '../data/local'
 
 const DAYS = [['MO', 'Mon'], ['TU', 'Tue'], ['WE', 'Wed'], ['TH', 'Thu'], ['FR', 'Fri'], ['SA', 'Sat'], ['SU', 'Sun']] as const
 const KINDS: { kind: Goal['kind']; label: string; cats: string[] }[] = [
@@ -70,26 +71,28 @@ function AddClass({ date, onDone }: { date: string; onDone: (r: ImportResult) =>
   }
 
   return (
-    <form className="form" onSubmit={submit}>
-      <label><span>Course name</span><input name="course-title" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CS-UY 1134 Data Structures" /></label>
-      <label><span>Building</span>
+    <form className="form class-form" onSubmit={submit}>
+      <div className="class-form__heading"><strong>Weekly class</strong><p className="form__hint">Set your meeting days and semester dates.</p></div>
+      <label><span>Course name</span><input required maxLength={300} name="course-title" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CS-UY 1134 Data Structures" /></label>
+      <label><span>Campus building</span>
         <select value={facility} onChange={(e) => setFacility(e.target.value)}>
           <option value="">Other / not listed</option>
           {places.map((b) => <option key={b.id} value={b.facilityId}>{b.name}</option>)}
         </select>
       </label>
       {!facility && <label><span>Location</span><input name="class-location" autoComplete="off" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Building or room…" /></label>}
-      <fieldset className="days"><legend>Repeats on</legend>
+      <fieldset className="days"><legend>Meeting days</legend>
         {DAYS.map(([k, l]) => <button type="button" key={k} className={days.includes(k) ? 'is-on' : ''} aria-pressed={days.includes(k)} onClick={() => setDays(days.includes(k) ? days.filter((d) => d !== k) : [...days, k])}>{l}</button>)}
       </fieldset>
       <div className="form__row">
-        <label><span>Starts</span><input type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-        <label><span>Ends</span><input type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label><span>Start time</span><input type="time" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label><span>End time</span><input type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
       </div>
       <div className="form__row">
-        <label><span>Starts on</span><input name="class-start-date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label><span>First day</span><input name="class-start-date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         <label><span>Last day</span><input name="class-end-date" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
       </div>
+      <p className="form__hint">All class times are in New York time.</p>
       {start >= end && <p className="form__error">End time must be after start time.</p>}
       {from > until && <p className="form__error">Last day must be on or after the start date.</p>}
       {error && <p className="form__error">{error}</p>}
@@ -104,7 +107,7 @@ function AddGoal({ onAdd }: { onAdd: (g: Goal) => void }) {
   const [title, setTitle] = useState('')
   const [duration, setDuration] = useState(60)
   const [place, setPlace] = useState('')
-  const [required, setRequired] = useState(false)
+  const [required, setRequired] = useState(true)
   const k = KINDS.find((x) => x.kind === kind)!
   const places = useMemo(() => (registry?.buildings ?? []).filter((b) => b.facilityId && k.cats.includes(b.category)), [registry, k])
   return (
@@ -157,8 +160,9 @@ export default function Planner() {
   const dayEvents = events.filter((e) => new Date(e.start).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === date)
 
   const onImported = (r: ImportResult) => {
-    if (r.status === 'imported') { setNotice(`Saved ${r.imported} class${r.imported === 1 ? '' : 'es'}.`); setPanel('none'); refresh() }
-    else setNotice(`Needs review: ${r.ambiguities.map((a) => a.reason).join('; ')}`)
+    if (r.status === 'imported' && r.imported > 0) { setNotice(`Saved ${r.imported} class${r.imported === 1 ? '' : 'es'}.`); setPanel('none'); refresh() }
+    else if (r.ambiguities.length) setNotice(`Needs review: ${r.ambiguities.map((a) => `entry ${a.record}: ${a.reason}`).join('; ')}`)
+    else setNotice('No classes were found in that file. Check the file and try again.')
   }
 
   const importIcs = async (file: File) => {
@@ -166,31 +170,16 @@ export default function Planner() {
     try { onImported(await importClasses('ics', await file.text())) } catch (err) { setNotice(String((err as { body?: { detail?: string } }).body?.detail ?? err)) }
   }
 
-  const build = async () => {
+  const build = async (requestedGoals = goals) => {
     setBusy(true); setNotice(null)
     try {
       const lib = preferred.preferred_study_locations[0], gym = preferred.preferred_gym_locations[0]
-      const withPrefs = goals.map((g) => (g.kind === 'study' && lib && g.facility_ids.length !== 1 ? { ...g, facility_ids: [lib] } : g.kind === 'gym' && gym && g.facility_ids.length !== 1 ? { ...g, facility_ids: [gym] } : g))
+      const withPrefs = requestedGoals.map((g) => (g.kind === 'study' && lib && g.facility_ids.length !== 1 ? { ...g, facility_ids: [lib] } : g.kind === 'gym' && gym && g.facility_ids.length !== 1 ? { ...g, facility_ids: [gym] } : g))
       const auto: Goal[] = []
       if (lib && !withPrefs.some((g) => g.kind === 'study')) auto.push({ id: 'pref-study', title: `Study at ${registry?.byFacilityId.get(lib)?.short ?? 'library'}`, kind: 'study', duration_minutes: 90, facility_ids: [lib], required: false })
       if (gym && !withPrefs.some((g) => g.kind === 'gym')) auto.push({ id: 'pref-gym', title: `Workout at ${registry?.byFacilityId.get(gym)?.short ?? 'gym'}`, kind: 'gym', duration_minutes: 60, facility_ids: [gym], required: false })
-      let result = await buildDay(date, [...withPrefs, ...auto])
+      const result = await buildDay(date, [...withPrefs, ...auto])
       const all = [...withPrefs, ...auto]
-      if (result.status !== 'feasible') { const fallback = localPlan(date, all, 3, classes); if (fallback.status === 'feasible') result = fallback }
-      else {
-        const alt = result.alternatives[0]
-        const missing = all.filter((g) => alt.explanation.omitted_activities.includes(g.id))
-        if (missing.length) {
-          const fixedRows = alt.activities.map((a) => ({ id: a.id, title: a.title, kind: 'class', start: a.start, end: a.end, facility_id: a.facility_id, location: null }))
-          const lp = localPlan(date, missing, 1, fixedRows)
-          const added = lp.alternatives[0]?.activities.filter((a) => !a.fixed) ?? []
-          if (added.length) {
-            const activities = [...alt.activities, ...added].sort((x, y) => x.start.localeCompare(y.start))
-            const still = missing.filter((g) => !added.some((a) => a.id === g.id)).map((g) => g.id)
-            result = { ...result, alternatives: [{ ...alt, activities, travel: lp.alternatives[0].travel, explanation: { ...alt.explanation, omitted_activities: still } }, ...result.alternatives.slice(1)] }
-          }
-        }
-      }
       localStorage.setItem('dao.goalTitles', JSON.stringify(Object.fromEntries(all.map((g) => [g.id, g.title]))))
       const sourced = { data: { ...result, date }, status: result.status === 'feasible' ? result.student_id === 'local' ? 'estimated' as const : 'predicted' as const : 'unavailable' as const, source: result.student_id === 'local' ? 'Offline planner' : 'DAO planner' }
       useStore.getState().set({ schedule: sourced, plan: { kind: 'plan', result: sourced, chosen: null }, alternative: 0, demo: false })
@@ -214,6 +203,7 @@ export default function Planner() {
       </header>
 
 
+      <TodoList />
       <StartFrom />
 
       <section className="planner__sec">
@@ -238,7 +228,7 @@ export default function Planner() {
         <header><h4>Plans</h4><span className="muted num">{goals.length}</span>
           <button className="link-btn" onClick={() => setPanel(panel === 'goal' ? 'none' : 'goal')}>{panel === 'goal' ? 'Cancel' : '+ Add plan'}</button>
         </header>
-        {panel === 'goal' && <AddGoal onAdd={(g) => { setGoals([...goals, g]); setPanel('none') }} />}
+        {panel === 'goal' && <AddGoal onAdd={(g) => { const next = [...goals, g]; setGoals(next); setPanel('none'); void build(next) }} />}
         {goals.length > 0 && (
           <ul className="rows">
             {goals.map((g) => (
@@ -293,9 +283,9 @@ export default function Planner() {
         ) : <p className="note">No campus events found for this day.</p>}
       </section>
 
-      {notice && <p className="planner__notice">{notice}</p>}
+      {notice && <p className="planner__notice" role="status" aria-live="polite">{notice}</p>}
       <div className="planner__build">
-        <button className={`build-btn${busy ? ' is-busy' : ''}`} disabled={busy || (!live('quickPlan') && !goals.length && !classes.length && !preferred.preferred_study_locations.length && !preferred.preferred_gym_locations.length)} onClick={build}>
+        <button className={`build-btn${busy ? ' is-busy' : ''}`} disabled={busy || (!live('quickPlan') && !goals.length && !classes.length && !preferred.preferred_study_locations.length && !preferred.preferred_gym_locations.length)} onClick={() => build()}>
           {busy ? <span className="build-btn__spin" aria-hidden /> : <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M3.4 3.4l2.1 2.1M10.5 10.5l2.1 2.1M3.4 12.6l2.1-2.1M10.5 5.5l2.1-2.1" /></svg>}
           <span>{busy ? 'Planning your day…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</span>
         </button>
