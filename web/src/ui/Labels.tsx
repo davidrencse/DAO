@@ -120,6 +120,7 @@ export default function Labels() {
       ))}
       {level !== 'building' && <HoveredLotTip />}
       {level !== 'building' && <EventPins />}
+      <HomePin />
       <HeroLabels />
     </div>
   )
@@ -142,6 +143,7 @@ function LotTip({ id }: { id: string }) {
 }
 
 function EventPins() {
+  const level = useStore((s) => s.level)
   const events = useStore((s) => s.events)
   const on = useStore((s) => s.layers.events)
   const registry = useStore((s) => s.registry)
@@ -155,7 +157,8 @@ function EventPins() {
     const b = fb ? ((fb.parent && registry.byId.get(fb.parent)) || fb) : null
     let x: number, z: number
     if (b) { x = b.x; z = b.z } else if (e.lat != null && e.lon != null) { [x, z] = toLocal(e.lat, e.lon) } else continue
-    const key = b ? b.id : `${Math.round(x / 50)}:${Math.round(z / 50)}`
+    const cell = level === 'city' ? 450 : 50
+    const key = level === 'city' ? `${Math.round(x / cell)}:${Math.round(z / cell)}` : b ? b.id : `${Math.round(x / cell)}:${Math.round(z / cell)}`
     const g = groups.get(key)
     if (g) { g.n++; g.cats.add(e.category); if (e.start < g.next.start) g.next = e }
     else groups.set(key, { x, z, y: (b?.geometry?.heightM ?? 25) + 34, n: 1, next: e, b, cats: new Set([e.category]) })
@@ -184,5 +187,18 @@ function EventPins() {
         )
       })}
     </>
+  )
+}
+
+function HomePin() {
+  useStore((s) => s.originVersion)
+  const level = useStore((s) => s.level)
+  const raw = localStorage.getItem('dao.origin')
+  if (!raw || level === 'building') return null
+  const o = JSON.parse(raw) as { x: number; z: number; label: string }
+  return (
+    <Anchored x={o.x} y={4} z={o.z}>
+      <div className="home-pin"><span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><path d="M2.5 7.5 8 3l5.5 4.5V13H2.5z" /></svg></span>Start · {o.label}</div>
+    </Anchored>
   )
 }

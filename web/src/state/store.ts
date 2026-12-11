@@ -59,6 +59,7 @@ type State = {
   planDate: string
   section: string | null
   colOpen: boolean
+  originVersion: number
   stats: { tiles: number; triangles: number; calls: number; fps: number; geometries: number }
   set: (p: Partial<State>) => void
   fly: (intent: CameraIntent) => void
@@ -103,6 +104,7 @@ export const useStore = create<State>((set, get) => ({
   events: [],
   goalsVersion: 0,
   section: null,
+  originVersion: 0,
   colOpen: typeof localStorage === 'undefined' || localStorage.getItem('dao.colOpen') !== '0',
   planDate: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
   stats: { tiles: 0, triangles: 0, calls: 0, fps: 0, geometries: 0 },

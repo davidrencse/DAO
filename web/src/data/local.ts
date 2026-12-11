@@ -73,9 +73,15 @@ function nyDate(date: string, minutes: number) {
   return new Date(new Date(date + 'T00:00:00Z').getTime() + (minutes - hours * 60) * 60000)
 }
 
-export function localPlan(date: string, goals: Goal[], alternatives = 3): ScheduleResult {
+export type Origin = { id: string; label: string; x: number; z: number; facilityId?: string }
+export const readOrigin = (): Origin | null => JSON.parse(localStorage.getItem('dao.origin') ?? 'null')
+
+export function localPlan(date: string, goals: Goal[], alternatives = 3, fixedClasses?: ClassRow[]): ScheduleResult {
   const registry = useStore.getState().registry
-  const fixed = localClasses(date)
+  const origin = readOrigin()
+  const pos = (fid: string | null) => { const b = fid ? registry?.byFacilityId.get(fid) : null; return b ? [b.x, b.z] as const : null }
+  const travel = (a: readonly [number, number] | null, b: readonly [number, number] | null) => (a && b ? Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) * 1.35 / 1.3 / 60) + 5 : 10)
+  const fixed = fixedClasses ?? localClasses(date)
   const hoursKey = (fid: string) => registry?.byFacilityId.get(fid)?.hoursKey ?? HOURS_KEY[fid]
   const busy: [number, number, string | null][] = fixed.map((c) => {
     const a = nyParts(new Date(c.start)), b = nyParts(new Date(c.end))
@@ -96,8 +102,15 @@ export function localPlan(date: string, goals: Goal[], alternatives = 3): Schedu
       const candidates = g.facility_ids.length ? g.facility_ids : registry?.buildings.filter((b) => b.facilityId).map((b) => b.facilityId!) ?? []
       for (let m = 8 * 60; m + g.duration_minutes <= 22 * 60; m += 15) {
         const e = m + g.duration_minutes
-        if (taken.some(([a, b]) => m < b + 10 && e + 10 > a)) continue
+        if (taken.some(([a, b]) => m < b && e > a)) continue
         for (const fid of candidates.slice(0, 6)) {
+          const here = pos(fid)
+          const prev = taken.filter(([, b]) => b <= m).sort((x, y) => y[1] - x[1])[0]
+          const next = taken.filter(([a]) => a >= e).sort((x, y) => x[0] - y[0])[0]
+          const prevPos = prev ? pos(prev[2]) : origin ? [origin.x, origin.z] as const : null
+          const earliest = prev ? prev[1] + travel(prevPos, here) : 7 * 60 + (origin ? travel(prevPos, here) : 0)
+          if (m < earliest) continue
+          if (next && e + travel(here, pos(next[2])) > next[0]) continue
           const at = nyDate(date, m)
           const key = hoursKey(fid)
           if (key && (!isOpenAt(key, at) || !isOpenAt(key, nyDate(date, e - 1)))) continue
@@ -115,7 +128,7 @@ export function localPlan(date: string, goals: Goal[], alternatives = 3): Schedu
     const why = strategy.name === 'quiet' ? 'Placed each plan at its least crowded time while keeping your classes fixed.' : strategy.name === 'early' ? 'Front-loads your plans so the evening stays free.' : 'Keeps the morning clear and pushes plans later in the day.'
     return {
       activities: placed,
-      travel: placed.slice(1).map((b, i) => ({ from_activity_id: placed[i].id, to_activity_id: b.id, duration_seconds: null, distance_meters: null, status: 'estimated', provider: 'street_network', mode: 'WALK' as const, reason: null, buffer_minutes: 10 })),
+      travel: placed.slice(1).map((b, i) => { const mins = travel(pos(placed[i].facility_id), pos(b.facility_id)) - 5; return { from_activity_id: placed[i].id, to_activity_id: b.id, duration_seconds: mins * 60, distance_meters: null, status: 'estimated', provider: 'street_network', mode: 'WALK' as const, reason: null, buffer_minutes: 5 } }),
       objective_score: 0, solver_status: 'LOCAL',
       explanation: { objective: why, grid_minutes: 15, travel_assumptions: [], omitted_activities: omitted, unavailable: [] },
     }

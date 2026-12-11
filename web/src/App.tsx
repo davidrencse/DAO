@@ -4,6 +4,8 @@ import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
 import { getEvents, getForecast, getPersonalPlan, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
+import { seedSchedule } from './data/seed'
+import { readOrigin } from './data/local'
 import { nyParts } from './data/hours'
 import BuildingPanel from './ui/BuildingPanel'
 import Sidebar, { EventToast } from './ui/Sidebar'
@@ -19,6 +21,7 @@ export default function App() {
   const selectedId = useStore((s) => s.selectedId)
   const dusk = useStore((s) => s.dusk)
   const colOpen = useStore((s) => s.colOpen)
+  const originVersion = useStore((s) => s.originVersion)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
 
@@ -34,6 +37,7 @@ export default function App() {
     if (!registry) return
     Object.assign(window, { __daoIds: Object.fromEntries(registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!])) })
     getEvents().then((events) => useStore.getState().set({ events }))
+    seedSchedule().then((added) => { if (added) useStore.getState().set({ planDate: useStore.getState().planDate, backend: useStore.getState().backend ? { ...useStore.getState().backend! } : null }) })
     getPersonalPlan(nyParts(new Date()).iso).then((plan) => {
       const s = useStore.getState()
       if (s.demo) return
@@ -62,7 +66,11 @@ export default function App() {
       const fa = registry.byFacilityId.get(a.facility_id), fb = registry.byFacilityId.get(b.facility_id)
       const route = fa && fb ? await routeBetween([fa.x, fa.z], [fb.x, fb.z]) : { points: [], meters: 0, status: 'unavailable' as const }
       return { from: a.id, to: b.id, route }
-    })).then((legs) => {
+    })).then(async (legs) => {
+      const o = readOrigin()
+      const firstAct = [...acts].sort((x, y) => x.start.localeCompare(y.start))[0]
+      const first = firstAct && registry.byFacilityId.get(firstAct.facility_id)
+      if (o && first && Math.hypot(first.x - o.x, first.z - o.z) > 20) legs.unshift({ from: 'origin', to: firstAct.id, route: await routeBetween([o.x, o.z], [first.x, first.z]) })
       if (!alive) return
       const state = useStore.getState()
       state.set({ dayRoute: { legs, activeLeg: null } })
@@ -73,7 +81,7 @@ export default function App() {
       }
     })
     return () => { alive = false }
-  }, [schedule, alternative, registry])
+  }, [schedule, alternative, registry, originVersion])
 
   return (
     <div className={`app${dusk ? ' is-dusk' : ''}${selectedId ? ' has-panel' : ''}${colOpen ? ' has-col' : ''}`}>
