@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { Html, Line } from '@react-three/drei'
 import * as THREE from 'three'
 import { useStore } from '../state/store'
-import { toLocal } from '../geo'
+import { CAMPUS_VIEWS, toLocal } from '../geo'
 import { getForecast } from '../data/api'
 import { openStatus } from '../data/hours'
 import type { Building, Forecast } from '../data/types'
@@ -31,10 +31,10 @@ export function CampusRegions() {
     for (const l of registry.lots) {
       if (l.borough !== 'MN' && l.borough !== 'BK') continue
       const [x, z] = toLocal(l.lat, l.lon)
-      if (l.borough === 'MN' && z < -2600) continue
-      if (l.borough === 'MN' && (x > 900 || z < -2300)) continue
-      if (l.borough === 'BK' && (x > 900 || z < 1700 || z > 2400)) continue
-      groups[l.borough === 'MN' ? 'manhattan' : 'brooklyn'].push([x, z])
+      const key = l.borough === 'MN' ? 'manhattan' : 'brooklyn'
+      const c = CAMPUS_VIEWS[key].target
+      if (Math.hypot(x - c[0], z - c[1]) > (key === 'manhattan' ? 900 : 500)) continue
+      groups[key].push([x, z])
     }
     for (const b of registry.buildings) groups[b.campus].push([b.x, b.z])
     return Object.entries(groups).filter(([, pts]) => pts.length >= 3).map(([k, pts]) => {
