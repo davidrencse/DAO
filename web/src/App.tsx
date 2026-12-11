@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
+import ChatWidget from './ui/ChatWidget'
 import Scene from './scene/Scene'
 import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
 import { getEvents, getForecast, getPersonalPlan, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
-import { seedSchedule } from './data/seed'
 import { readOrigin } from './data/local'
 import { nyParts } from './data/hours'
 import BuildingPanel from './ui/BuildingPanel'
@@ -37,7 +37,6 @@ export default function App() {
     if (!registry) return
     Object.assign(window, { __daoIds: Object.fromEntries(registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!])) })
     getEvents().then((events) => useStore.getState().set({ events }))
-    seedSchedule().then((added) => { if (added) useStore.getState().set({ planDate: useStore.getState().planDate, backend: useStore.getState().backend ? { ...useStore.getState().backend! } : null }) })
     getPersonalPlan(nyParts(new Date()).iso).then((plan) => {
       const s = useStore.getState()
       if (s.demo) return
@@ -90,6 +89,7 @@ export default function App() {
       <InspectCard />
       <TopBar />
       <Sidebar />
+      <ChatWidget />
       <Search />
       <EventToast />
       {selectedId && <BuildingPanel key={selectedId} />}

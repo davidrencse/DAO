@@ -140,11 +140,10 @@ export async function getPersonalPlan(date: string): Promise<PlanState> {
 }
 
 export async function choosePlan(date: string, scheduleId: string, index: number) {
-  if (!live('dailyPlans')) return false
+  if (!live('dailyPlans')) throw new Error('Connect to DAO before approving a plan.')
   const session = await studentSession()
-  if (!session) return false
-  await call('PUT', `/students/${session.id}/daily-plans/${date}`, { schedule_id: scheduleId, alternative_index: index }, session)
-  return true
+  if (!session) throw new Error('DAO session unavailable.')
+  return await call<{ todoist?: { url: string } }>('PUT', `/students/${session.id}/daily-plans/${date}`, { schedule_id: scheduleId, alternative_index: index, publish_todoist: true }, session)
 }
 
 async function discovered(): Promise<CampusEvent[]> {
@@ -241,3 +240,16 @@ export async function buildDay(date: string, goals: Goal[]): Promise<ScheduleRes
     activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required, ...(g.event_id ? { event_id: g.event_id } : {}), ...(g.earliest ? { earliest: g.earliest } : {}), ...(g.latest ? { latest: g.latest } : {}) })),
   })
 }
+
+export type TodoTask = { id: string; title: string; status: 'open' | 'completed'; source: string; available?: boolean; estimated_minutes: number | null; due_on?: string | null; due_at?: string | null; external_id?: string }
+export const listTasks = () => studentCall<TodoTask[]>('GET', '/tasks')
+export const refreshTodoist = () => studentCall<{ imported: number }>('POST', '/tasks/import/todoist')
+export const createTask = (title: string, estimated_minutes: number) => studentCall<TodoTask>('POST', '/tasks', { title, estimated_minutes })
+export const updateTask = (id: string, patch: { status?: 'open' | 'completed'; estimated_minutes?: number }) => studentCall<TodoTask>('PATCH', `/tasks/${encodeURIComponent(id)}`, patch)
+
+export const chatWithAdaption = (messages: { role: 'user' | 'assistant'; content: string }[]) => call<{ message: string }>('POST', '/chat', { messages })
+
+export const connectedTodoistTasks = () => call<TodoTask[]>('GET', '/todoist/tasks')
+
+export const addConnectedTask = (title: string) => call('POST', '/todoist/tasks', { title })
+export const editConnectedTask = (id: string, title: string) => call('PATCH', `/todoist/tasks/${encodeURIComponent(id)}`, { title })
