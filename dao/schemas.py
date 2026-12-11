@@ -28,6 +28,7 @@ class Interval(Strict):
 
 
 class ClassMeeting(Interval):
+    kind: Literal['class', 'meeting', 'personal'] = 'class'
     external_id: str = Field(min_length=1, max_length=300)
     title: str = Field(min_length=1, max_length=300)
     course_id: str | None = None
@@ -122,6 +123,7 @@ class DayRequest(Strict):
     day_start: int = Field(default=8, ge=0, le=23)
     day_end: int = Field(default=22, ge=1, le=24)
     activities: list[ActivityRequest] = Field(default_factory=list, max_length=15)
+    task_ids: list[str] = Field(default_factory=list, max_length=15)
     alternatives: int = Field(default=3, ge=1, le=5)
     transition_buffer_minutes: int = Field(default=5, ge=0, le=60)
     travel_mode: Literal['WALK', 'TRANSIT'] = 'WALK'
@@ -140,6 +142,8 @@ class DayRequest(Strict):
             raise ValueError('day_end must exceed day_start')
         if len({a.id for a in self.activities}) != len(self.activities):
             raise ValueError('Activity IDs must be unique')
+        if len(set(self.task_ids)) != len(self.task_ids) or len(self.activities)+len(self.task_ids)>15:
+            raise ValueError('Select at most 15 distinct tasks and activities in total')
         return self
 
 
@@ -193,4 +197,5 @@ class ConfirmReservation(Strict):
 class ReplanRequest(Strict):
     day: DayRequest
     previous_schedule_id: str
+    previous_alternative_index: int = Field(default=0, ge=0, le=4)
     reasons: list[Literal['closure', 'congestion', 'room_change', 'event_cancelled', 'transport_delay', 'student_change', 'new_event']]

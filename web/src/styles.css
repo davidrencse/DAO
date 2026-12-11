@@ -246,6 +246,23 @@ a { color: inherit; }
   .datastatus { display: none; }
 }
 
+.planner-launch { position: absolute; z-index: 2; left: 16px; top: 62px; background: var(--surface); }
+.app:has(.planner-launch) .panel--schedule { top: 98px; }
+.planner-dialog { width: min(560px, calc(100% - 32px)); max-height: min(80vh, 750px); background: var(--surface); color: inherit; border: 1px solid var(--rule); border-radius: 4px; padding: 20px; box-shadow: var(--shadow); }
+.planner-dialog::backdrop { background: #05070bcc; }
+.planner-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.planner-dialog h2 { margin: 2px 0 12px; }
+.planner-dialog fieldset { padding: 0; margin: 0; min-width: 0; border: 0; }
+.planner-dialog details { border-top: 1px solid var(--rule); margin-top: 12px; padding: 10px 0; }
+.planner-dialog summary { cursor: pointer; font-weight: 600; }
+.planner-dialog form, .planner-dialog footer > div, .planner-review > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.planner-dialog input, .planner-dialog select { max-width: 100%; background: var(--surface); color: inherit; border: 1px solid var(--rule); padding: 5px; }
+.planner-dialog ul { padding-left: 18px; }
+.planner-notice { border-left: 2px solid currentColor; padding-left: 8px; }
+@media (max-width: 900px) {
+  .app:has(.planner-launch) .panel--schedule { top: auto; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
 }

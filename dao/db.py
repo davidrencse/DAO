@@ -73,6 +73,13 @@ class Commitment(Base):
     provenance: Mapped[dict] = mapped_column(JSON)
 
 
+class Task(Base):
+    __tablename__ = 'tasks'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey('students.id'), index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
 class Feedback(Base):
     __tablename__ = 'feedback'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))

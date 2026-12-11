@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
-import { walkMinutes } from '../geo'
 import { StatusChip } from './Status'
 
-const KIND: Record<string, string> = { class: 'Class', study: 'Study', gym: 'Gym', meal: 'Dining', event: 'Event', lab: 'Lab', break: 'Break' }
+const KIND: Record<string, string> = { class: 'Class', meeting: 'Meeting', personal: 'Personal', study: 'Study', gym: 'Gym', meal: 'Dining', event: 'Event', lab: 'Lab', break: 'Break' }
 const t = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(' ', '').toLowerCase()
 
 export default function SchedulePanel() {
@@ -25,7 +24,7 @@ export default function SchedulePanel() {
   const acts = alt?.activities ?? []
   const date = new Date(schedule.data.date + 'T12:00:00')
   const legFor = (fromId: string) => dayRoute?.legs.findIndex((l) => l.from === fromId) ?? -1
-  const nowIso = now.toISOString()
+  const nowMs = now.getTime()
 
   const play = () => {
     const s = useStore.getState()
@@ -69,9 +68,9 @@ export default function SchedulePanel() {
             {acts.map((a) => {
               const b = registry.byFacilityId.get(a.facility_id)
               const li = legFor(a.id)
-              const leg = li >= 0 ? dayRoute!.legs[li] : null
-              const isPast = a.end < nowIso
-              const isNow = a.start <= nowIso && a.end > nowIso
+              const leg = alt.travel.find(x => x.from_activity_id === a.id && x.to_activity_id !== a.id)
+              const isPast = Date.parse(a.end) <= nowMs
+              const isNow = Date.parse(a.start) <= nowMs && !isPast
               const occ = a.forecast?.mean
               return (
                 <li key={a.id} className={`${isPast ? 'is-past' : ''}${isNow ? ' is-now' : ''}${active === a.id || (b && selectedId === b.id) ? ' is-active' : ''}`}>
@@ -84,25 +83,29 @@ export default function SchedulePanel() {
                         <span className="mono">{KIND[a.kind] ?? a.kind}</span>
                         <span>{b?.short ?? 'Unknown location'}</span>
                         {a.fixed ? <span className="mono muted">fixed</span> : <span className="mono violet">suggested</span>}
-                        {occ != null && a.forecast?.unit === 'fraction' && <span className="mono">{Math.round(occ * 100)}% <i className="muted">sim</i></span>}
+                        {a.late && <span className="mono">Past due</span>}
+                        {occ != null && a.forecast?.unit === 'fraction' && <span className="mono">{Math.round(occ * 100)}% {a.forecast.status === 'simulated' && <i className="muted">sim</i>}</span>}
                       </span>
                       {a.room && <span className="act__room mono muted">{a.room}</span>}
                     </span>
                   </button>
-                  {leg && (
-                    <button className={`leg${dayRoute?.activeLeg === li ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); s.select(null); s.set({ level: 'campus', layers: { ...s.layers, routes: true }, dayRoute: { ...s.dayRoute!, activeLeg: s.dayRoute!.activeLeg === li ? null : li } }); s.fly({ kind: 'route' }) }}>
+                  {leg && (leg.duration_seconds !== 0 || leg.buffer_minutes > 0) && (
+                    <button disabled={li < 0} className={`leg${dayRoute?.activeLeg === li ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); if (!s.dayRoute) return; s.select(null); s.set({ level: 'campus', layers: { ...s.layers, routes: true }, dayRoute: { ...s.dayRoute, activeLeg: s.dayRoute.activeLeg === li ? null : li } }); s.fly({ kind: 'route' }) }}>
                       <span className="leg__line" />
-                      <span className="mono">{leg.route.meters ? `${Math.round(walkMinutes(leg.route.meters))} min walk · ${(leg.route.meters / 1000).toFixed(1)} km` : 'Route unavailable'}</span>
+                      <span className="mono">{leg.duration_seconds == null ? 'Travel unknown' : `${Math.ceil(leg.duration_seconds / 60)} min ${leg.mode.toLowerCase()}${leg.status === 'estimated' ? ' (est.)' : ''} · ${leg.buffer_minutes} min buffer`}</span>
                     </button>
                   )}
                 </li>
               )
             })}
           </ol>
+          {schedule.data.status !== 'feasible' && <div className="why" role="status"><strong>No plan available</strong>{schedule.data.explanations.map((e, i) => <p key={i}>{e.detail ?? e.code.replaceAll('_', ' ')}</p>)}<p>Open Day planner to review your commitments.</p></div>}
+          {alternative === 0 && !!schedule.data.differences?.length && <div className="why"><strong>Changes from saved plan</strong>{schedule.data.differences.map(d => <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.change === 'moved' && d.before && d.after ? ` · ${t(d.before.start)} → ${t(d.after.start)}` : ''}</p>)}</div>}
           {alt?.explanation && (
             <div className="why">
               <span className="mono">Why this plan</span>
               <p>{alt.explanation.objective}</p>
+              {alt.explanation.omitted_activities.length > 0 && <p>{alt.explanation.omitted_activities.length} selected goals did not fit.</p>}
               {alt.explanation.travel_assumptions.map((x) => <p key={x} className="note">{x}</p>)}
             </div>
           )}

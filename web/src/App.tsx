@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import Scene from './scene/Scene'
 import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
-import { getForecast, getSchedule, probeBackend } from './data/api'
+import { getForecast, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
-import { nyParts } from './data/hours'
+import Planner from './ui/Planner'
 import BuildingPanel from './ui/BuildingPanel'
 import SchedulePanel from './ui/SchedulePanel'
 import Labels from './ui/Labels'
@@ -26,12 +26,6 @@ export default function App() {
     return () => clearInterval(t)
   }, [])
 
-  useEffect(() => {
-    if (!registry) return
-    const ids = Object.fromEntries(registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!]))
-    getSchedule(nyParts(new Date()).iso, ids).then((schedule) => useStore.getState().set({ schedule }))
-  }, [registry])
-
   const now = useStore((s) => s.now)
   useEffect(() => {
     if (!registry) return
@@ -44,7 +38,11 @@ export default function App() {
     if (!schedule || !registry) return
     const acts = schedule.data.alternatives[alternative]?.activities ?? []
     let alive = true
-    const pairs = acts.slice(1).map((b, i) => [acts[i], b] as const).filter(([a, b]) => a.facility_id !== b.facility_id)
+    const travel = schedule.data.alternatives[alternative]?.travel ?? []
+    const pairs = travel.flatMap(leg => {
+      const a = acts.find(x => x.id === leg.from_activity_id), b = acts.find(x => x.id === leg.to_activity_id)
+      return a && b && a.facility_id !== b.facility_id && leg.mode === 'WALK' ? [[a, b] as const] : []
+    })
     Promise.all(pairs.map(async ([a, b]) => {
       const fa = registry.byFacilityId.get(a.facility_id), fb = registry.byFacilityId.get(b.facility_id)
       const route = fa && fb ? await routeBetween([fa.x, fa.z], [fb.x, fb.z]) : { points: [], meters: 0, status: 'unavailable' as const }
@@ -58,6 +56,7 @@ export default function App() {
       <div className="stage"><Scene /></div>
       <Labels />
       <TopBar />
+      <Planner />
       <SchedulePanel />
       {selectedId && <BuildingPanel key={selectedId} />}
       <Dock />
