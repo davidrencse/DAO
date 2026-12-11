@@ -23,11 +23,13 @@ def parse_datetime(value, zone):
     return localize(value, zone) if value.tzinfo is None else value
 
 
-def parse_calendar(content, zone):
+def parse_calendar(content, zone, general=False):
     output, ambiguities = [], []
     calendar = Calendar.from_ical(content)
     for item in calendar.walk('VEVENT'):
         uid = str(item.get('UID', ''))
+        if general and str(item.get('TRANSP', '')).upper() == 'TRANSPARENT':
+            continue
         if item.get('RECURRENCE-ID'):
             ambiguities.append({'record': uid, 'reason': 'Detached recurrence override requires review'})
             continue
@@ -50,6 +52,9 @@ def parse_calendar(content, zone):
             output.append({'external_id': uid or hashlib.sha256(item.to_ical()).hexdigest(), 'title': str(item.get('SUMMARY', 'Untitled class')), 'start': start.isoformat(), 'end': end.isoformat(), 'location': str(item.get('LOCATION', '')), 'timezone': event_zone, 'rrule': item['RRULE'].to_ical().decode() if item.get('RRULE') else None, 'exceptions': exceptions, 'additions': additions, 'status': 'cancelled' if str(item.get('STATUS', '')).upper() == 'CANCELLED' else 'confirmed'})
         except (ValueError, KeyError, TypeError) as error:
             ambiguities.append({'record': uid, 'reason': str(error)})
+    if general:
+        for meeting in output:
+            meeting['kind'] = 'personal'
     return output, ambiguities
 
 
@@ -83,10 +88,10 @@ def parse_text(content, zone):
     return output, ambiguities
 
 
-def import_classes(session, student, request):
+def import_classes(session, student, request, *, general=False, preview=False):
     ambiguities = []
     if request.format == 'ics':
-        items, ambiguities = parse_calendar(request.content, request.timezone)
+        items, ambiguities = parse_calendar(request.content, request.timezone, general)
     elif request.format == 'csv':
         items = list(csv.DictReader(io.StringIO(request.content)))
     elif request.format == 'json':
@@ -105,10 +110,14 @@ def import_classes(session, student, request):
         items, ambiguities = parse_text(content, request.timezone)
     if len(items) > 500:
         raise ValueError('Import exceeds 500 meetings')
-    validated = []
+    validated, seen = [], set()
     for index, raw in enumerate(items):
         try:
+            if not isinstance(raw, dict):
+                raise ValueError('Expected a meeting object')
             raw = {k: v for k, v in raw.items() if v not in ('', None)}
+            if not general and raw.get('kind', 'class') != 'class':
+                raise ValueError('Class imports only accept classes')
             raw.setdefault('timezone', request.timezone)
             raw['start'] = parse_datetime(raw['start'], raw['timezone'])
             raw['end'] = parse_datetime(raw['end'], raw['timezone'])
@@ -125,10 +134,19 @@ def import_classes(session, student, request):
             else:
                 entity = None
             if entity:
+                if entity.kind not in ('building','facility','library','gym','dining','laboratory','study_room'):
+                    raise ValueError('Location must be a campus facility')
                 meeting.facility_id = entity.id
+            if not general and meeting.external_id.startswith('dao-calendar:'):
+                raise ValueError('Reserved commitment identifier')
+            if meeting.external_id in seen:
+                raise ValueError('Duplicate meeting identifier in import')
+            seen.add(meeting.external_id)
             validated.append(meeting)
         except (ValueError, KeyError, TypeError, ValidationError) as error:
             ambiguities.append({'record': index, 'reason': str(error)[:300]})
+    if preview:
+        return {'status':'needs_review','items':[m.model_dump(mode='json') for m in validated],'issues':ambiguities}
     if ambiguities and not request.accept_unambiguous_only:
         return {'imported': 0, 'ambiguities': ambiguities, 'status': 'needs_review'}
     for meeting in validated:
