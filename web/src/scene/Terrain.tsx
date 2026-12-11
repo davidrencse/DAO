@@ -47,37 +47,6 @@ function polygons(list: { r: number[][] }[], y: number, walls?: { bottom: number
   return g
 }
 
-function ribbons(list: StreetData['s'], baseY: number, deck = 0) {
-  const pos: number[] = [], idx: number[] = []
-  for (const s of list) {
-    const n = s.p.length / 2
-    const half = s.w / 2
-    for (let i = 0; i < n - 1; i++) {
-      const ax = s.p[i * 2] / 10, az = s.p[i * 2 + 1] / 10, bx = s.p[i * 2 + 2] / 10, bz = s.p[i * 2 + 3] / 10
-      const ay = baseY + (s.y ? s.y[i] / 10 : 0), by = baseY + (s.y ? s.y[i + 1] / 10 : 0)
-      const len = Math.hypot(bx - ax, bz - az) || 1
-      const ox = (-(bz - az) / len) * half, oz = ((bx - ax) / len) * half
-      const ext = Math.min(half, 3) / len
-      const sx = ax - (bx - ax) * ext, sz = az - (bz - az) * ext, ex = bx + (bx - ax) * ext, ez = bz + (bz - az) * ext
-      const b0 = pos.length / 3
-      pos.push(sx + ox, ay, sz + oz, sx - ox, ay, sz - oz, ex - ox, by, ez - oz, ex + ox, by, ez + oz)
-      idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2)
-      if (deck) {
-        const d0 = pos.length / 3
-        pos.push(sx + ox, ay, sz + oz, ex + ox, by, ez + oz, ex + ox, by - deck, ez + oz, sx + ox, ay - deck, sz + oz)
-        pos.push(sx - ox, ay, sz - oz, ex - ox, by, ez - oz, ex - ox, by - deck, ez - oz, sx - ox, ay - deck, sz - oz)
-        pos.push(sx + ox, ay - deck, sz + oz, ex + ox, by - deck, ez + oz, ex - ox, by - deck, ez - oz, sx - ox, ay - deck, sz - oz)
-        for (const o of [0, 4, 8]) idx.push(d0 + o, d0 + o + 1, d0 + o + 2, d0 + o, d0 + o + 2, d0 + o + 3, d0 + o, d0 + o + 2, d0 + o + 1, d0 + o, d0 + o + 3, d0 + o + 2)
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
-}
-
 function bridgeStructures(towers: StreetData['towers']) {
   const legs: THREE.Matrix4[] = []
   const cables: number[] = []
@@ -125,7 +94,6 @@ function bridgeStructures(towers: StreetData['towers']) {
 
 export default function Terrain() {
   const meta = useStore((s) => s.meta)
-  const dusk = useStore((s) => s.dusk)
   const [land, setLand] = useState<LandData | null>(null)
   const [streets, setStreets] = useState<StreetData | null>(null)
   useEffect(() => {
@@ -138,23 +106,32 @@ export default function Terrain() {
     return {
       land: polygons(land.land, 0, { bottom: WATER_Y - 0.2 }),
       parks: polygons(land.parks, 0.12),
-      streets: ribbons(streets.s.filter((s) => s.t !== 3 && s.t !== 6 && s.t !== 7), 0.06),
-      paths: ribbons(streets.s.filter((s) => s.t === 6 || s.t === 7).map((s) => ({ ...s, w: 1.6 })), 0.16),
-      bridges: ribbons(streets.s.filter((s) => s.t === 3), 0.3, 1.8),
       structures: bridgeStructures(streets.towers),
     }
   }, [land, streets])
 
-  useEffect(() => () => { if (geos) Object.values(geos).forEach((g) => g instanceof THREE.BufferGeometry && g.dispose()) }, [geos])
+  useEffect(() => () => {
+    if (!geos) return
+    geos.land.dispose()
+    geos.parks.dispose()
+    geos.structures.lines.dispose()
+  }, [geos])
 
   const legsMesh = useMemo(() => {
     if (!geos) return null
-    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#d9d4cc', roughness: 0.9 }), geos.structures.legs.length)
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#4a4d53', roughness: 0.9 }), geos.structures.legs.length)
     geos.structures.legs.forEach((mat, i) => m.setMatrixAt(i, mat))
     m.castShadow = true
     m.receiveShadow = true
     return m
   }, [geos])
+
+  useEffect(() => () => {
+    if (!legsMesh) return
+    legsMesh.dispose()
+    legsMesh.geometry.dispose()
+    ;(legsMesh.material as THREE.Material).dispose()
+  }, [legsMesh])
 
   if (!meta) return null
   const { rect } = meta
@@ -165,32 +142,23 @@ export default function Terrain() {
     <group>
       <mesh position={[cx, WATER_Y - PLINTH_DEPTH / 2 - 0.05, cz]} receiveShadow>
         <boxGeometry args={[w, PLINTH_DEPTH, d]} />
-        <meshStandardMaterial color={dusk ? '#1d2228' : '#2b3036'} roughness={0.7} />
+        <meshStandardMaterial color="#0b0c0d" roughness={0.7} />
       </mesh>
       <mesh position={[cx, WATER_Y, cz]} rotation-x={-Math.PI / 2}>
         <planeGeometry args={[w, d]} />
-        <meshStandardMaterial color={dusk ? '#2c3a4a' : '#5d7088'} roughness={0.55} metalness={0.05} />
+        <meshStandardMaterial color="#0e1013" roughness={0.55} metalness={0.05} />
       </mesh>
       {geos && (
         <>
           <mesh geometry={geos.land} receiveShadow>
-            <meshStandardMaterial color={dusk ? '#9a9890' : '#e3e1db'} roughness={0.95} />
+            <meshStandardMaterial color="#2a2c31" roughness={0.95} />
           </mesh>
           <mesh geometry={geos.parks} receiveShadow>
-            <meshStandardMaterial color={dusk ? '#7f8a74' : '#cdd5c0'} roughness={1} polygonOffset polygonOffsetFactor={-2} />
-          </mesh>
-          <mesh geometry={geos.streets} receiveShadow>
-            <meshStandardMaterial color={dusk ? '#b4b1a8' : '#f2f1ed'} roughness={0.95} polygonOffset polygonOffsetFactor={-1} />
-          </mesh>
-          <mesh geometry={geos.paths} receiveShadow>
-            <meshStandardMaterial color={dusk ? '#a9b19f' : '#e6eadf'} roughness={1} polygonOffset polygonOffsetFactor={-3} />
-          </mesh>
-          <mesh geometry={geos.bridges} castShadow receiveShadow>
-            <meshStandardMaterial color="#e8e5df" roughness={0.85} side={THREE.DoubleSide} />
+            <meshStandardMaterial color="#262b28" roughness={1} polygonOffset polygonOffsetFactor={-2} />
           </mesh>
           {legsMesh && <primitive object={legsMesh} />}
           <lineSegments geometry={geos.structures.lines}>
-            <lineBasicMaterial color={dusk ? '#c9c2b4' : '#6d6a66'} transparent opacity={0.8} />
+            <lineBasicMaterial color="#8c96a6" transparent opacity={0.8} />
           </lineSegments>
         </>
       )}

@@ -8,8 +8,8 @@ export type Sourced<T> = {
   note?: string
 }
 
-export type Campus = 'manhattan' | 'brooklyn'
-export type Category = 'gym' | 'library' | 'dining' | 'academic' | 'lab' | 'student_center'
+export type Campus = 'manhattan' | 'brooklyn' | 'other'
+export type Category = 'gym' | 'library' | 'dining' | 'academic' | 'lab' | 'student_center' | 'residence' | 'nyu_property'
 
 export type RegistryEntry = {
   id: string
@@ -45,6 +45,8 @@ export type FootprintGeometry = {
   method: 'bbl' | 'bin' | 'point_in_footprint' | 'nearest_footprint' | 'complex_footprint'
   note?: string
   parts?: { bin: number; heightM: number; rings: number[][][] }[]
+  floors?: number | null
+  floorsStatus?: 'verified' | 'estimated'
 }
 
 export type Building = RegistryEntry & { geometry?: FootprintGeometry; x: number; z: number }
@@ -65,7 +67,7 @@ export type Forecast = {
 export type ScheduledActivity = {
   id: string
   title: string
-  kind: 'class' | 'meeting' | 'personal' | 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'
+  kind: 'class' | 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'
   start: string
   end: string
   facility_id: string
@@ -73,9 +75,6 @@ export type ScheduledActivity = {
   reservation_id: string | null
   forecast: Forecast | null
   room?: string
-  task_id?: string
-  late?: boolean
-  estimated_minutes?: number
 }
 
 export type TravelLeg = {
@@ -104,10 +103,7 @@ export type ScheduleResult = {
   date: string
   status: 'feasible' | 'infeasible' | 'unknown'
   alternatives: ScheduleAlternative[]
-  explanations: { code: string; detail?: string; activity_id?: string }[]
-  differences?: { activity_id: string; change: string; before?: ScheduledActivity; after?: ScheduledActivity }[]
-  quick_plan?: { todoist: { status: 'refreshed' | 'cached' | 'not_connected'; imported?: number }; selected: number; remaining: number }
-  simulation?: { facility: string; start: string; end: string; target: string }
+  explanations: unknown[]
 }
 
 export type CampusEvent = {
@@ -118,4 +114,8 @@ export type CampusEvent = {
   facility_id: string | null
   category: string
   source_url?: string
+  location?: string
+  lat?: number
+  lon?: number
+  source?: string
 }

@@ -2,19 +2,23 @@ import { useEffect, useState } from 'react'
 import Scene from './scene/Scene'
 import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
-import { getForecast, probeBackend } from './data/api'
+import { getEvents, getForecast, getPersonalPlan, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
-import Planner from './ui/Planner'
+import { nyParts } from './data/hours'
 import BuildingPanel from './ui/BuildingPanel'
-import SchedulePanel from './ui/SchedulePanel'
+import Sidebar, { EventToast } from './ui/Sidebar'
+import { InspectCard, NavWidget } from './ui/MapControls'
 import Labels from './ui/Labels'
-import { DataStatus, Dock, PerfHud, TopBar } from './ui/Chrome'
+import Search from './ui/Search'
+import { Dock, PerfHud, TopBar } from './ui/Chrome'
 
 export default function App() {
   const registry = useStore((s) => s.registry)
   const schedule = useStore((s) => s.schedule)
   const alternative = useStore((s) => s.alternative)
   const selectedId = useStore((s) => s.selectedId)
+  const dusk = useStore((s) => s.dusk)
+  const colOpen = useStore((s) => s.colOpen)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
 
@@ -25,6 +29,17 @@ export default function App() {
     const t = setInterval(() => { const s = useStore.getState(); if (Math.abs(s.now.getTime() - Date.now()) < 120000) s.set({ now: new Date() }) }, 60000)
     return () => clearInterval(t)
   }, [])
+
+  useEffect(() => {
+    if (!registry) return
+    Object.assign(window, { __daoIds: Object.fromEntries(registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!])) })
+    getEvents().then((events) => useStore.getState().set({ events }))
+    getPersonalPlan(nyParts(new Date()).iso).then((plan) => {
+      const s = useStore.getState()
+      if (s.demo) return
+      s.set({ plan, schedule: plan.kind === 'plan' ? plan.result : null, alternative: plan.kind === 'plan' ? plan.chosen ?? 0 : 0 })
+    })
+  }, [registry])
 
   const now = useStore((s) => s.now)
   useEffect(() => {
@@ -38,38 +53,27 @@ export default function App() {
     if (!schedule || !registry) return
     const acts = schedule.data.alternatives[alternative]?.activities ?? []
     let alive = true
-    const travel = schedule.data.alternatives[alternative]?.travel ?? []
-    const pairs = travel.flatMap(leg => {
-      const a = acts.find(x => x.id === leg.from_activity_id), b = acts.find(x => x.id === leg.to_activity_id)
-      return a && b && a.facility_id !== b.facility_id && leg.mode === 'WALK' ? [[a, b] as const] : []
-    })
+    const pairs = acts.slice(1).map((b, i) => [acts[i], b] as const).filter(([a, b]) => a.facility_id !== b.facility_id)
     Promise.all(pairs.map(async ([a, b]) => {
       const fa = registry.byFacilityId.get(a.facility_id), fb = registry.byFacilityId.get(b.facility_id)
       const route = fa && fb ? await routeBetween([fa.x, fa.z], [fb.x, fb.z]) : { points: [], meters: 0, status: 'unavailable' as const }
       return { from: a.id, to: b.id, route }
-    })).then((legs) => {
-      if (!alive) return
-      const state = useStore.getState()
-      state.set({ dayRoute: { legs, activeLeg: null } })
-      if (legs.some(leg => leg.route.points.length) && (schedule.data.quick_plan || schedule.data.simulation)) {
-        state.select(null)
-        state.set({ level: 'campus', layers: { ...state.layers, routes: true } })
-        state.fly({ kind: 'route' })
-      }
-    })
+    })).then((legs) => { if (alive) useStore.getState().set({ dayRoute: { legs, activeLeg: null } }) })
     return () => { alive = false }
   }, [schedule, alternative, registry])
 
   return (
-    <div className="app">
+    <div className={`app${dusk ? ' is-dusk' : ''}${selectedId ? ' has-panel' : ''}${colOpen ? ' has-col' : ''}`}>
       <div className="stage"><Scene /></div>
       <Labels />
+      <InspectCard />
       <TopBar />
-      <Planner />
-      <SchedulePanel />
+      <Sidebar />
+      <Search />
+      <EventToast />
       {selectedId && <BuildingPanel key={selectedId} />}
       <Dock />
-      <DataStatus />
+      <NavWidget />
       <PerfHud />
       {!ready && !error && <div className="loader"><span className="mono">Loading city model</span><span className="loader__bar" /></div>}
       {error && <div className="loader"><span className="mono">Could not load city data</span><p className="note">{error}. Run <code>npm run data</code> to build public/data.</p></div>}

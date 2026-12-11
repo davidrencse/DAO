@@ -1,7 +1,8 @@
 import earcut from 'earcut'
 
 type Rec = { h: number; y: number; i: number; f: number; p: number[][][] }
-type Req = { key: string; url: string; registryBins: number[] }
+type Street = [number, number, number[], number[] | 0]
+type Req = { key: string; url: string; registryBins: number[]; lod: 0 | 1 }
 
 export type TileBuffers = {
   key: string
@@ -10,10 +11,43 @@ export type TileBuffers = {
   facade: Float32Array
   bid: Float32Array
   index: Uint32Array
+  nyuIndex: Uint32Array
+  edges: Float32Array
+  edgeColors: Float32Array
+  edgeEnds: Uint32Array
   ends: Uint32Array
   heights: Float32Array
   bins: Int32Array
+  years: Uint16Array
   centers: Float32Array
+  lod: 0 | 1
+  streets: { position: Float32Array; index: Uint32Array }
+  bridges: { position: Float32Array; index: Uint32Array }
+}
+
+function ribbons(list: Street[], baseY: number, deck: number) {
+  const pos: number[] = [], idx: number[] = []
+  for (const [, w, p, y] of list) {
+    const n = p.length / 2, half = w / 2
+    for (let i = 0; i < n - 1; i++) {
+      const ax = p[i * 2] / 10, az = p[i * 2 + 1] / 10, bx = p[i * 2 + 2] / 10, bz = p[i * 2 + 3] / 10
+      const ay = baseY + (y ? y[i] / 10 : 0), by = baseY + (y ? y[i + 1] / 10 : 0)
+      const len = Math.hypot(bx - ax, bz - az) || 1
+      const ox = (-(bz - az) / len) * half, oz = ((bx - ax) / len) * half
+      const ext = Math.min(half, 3) / len
+      const sx = ax - (bx - ax) * ext, sz = az - (bz - az) * ext, ex = bx + (bx - ax) * ext, ez = bz + (bz - az) * ext
+      const b0 = pos.length / 3
+      pos.push(sx + ox, ay, sz + oz, sx - ox, ay, sz - oz, ex - ox, by, ez - oz, ex + ox, by, ez + oz)
+      idx.push(b0, b0 + 2, b0 + 1, b0, b0 + 3, b0 + 2)
+      if (deck) {
+        const d0 = pos.length / 3
+        pos.push(sx + ox, ay, sz + oz, ex + ox, by, ez + oz, ex + ox, by - deck, ez + oz, sx + ox, ay - deck, sz + oz)
+        pos.push(sx - ox, ay, sz - oz, ex - ox, by, ez - oz, ex - ox, by - deck, ez - oz, sx - ox, ay - deck, sz - oz)
+        for (const o of [0, 4]) idx.push(d0 + o, d0 + o + 1, d0 + o + 2, d0 + o, d0 + o + 2, d0 + o + 3, d0 + o, d0 + o + 2, d0 + o + 1, d0 + o, d0 + o + 3, d0 + o + 2)
+      }
+    }
+  }
+  return { position: new Float32Array(pos), index: new Uint32Array(idx) }
 }
 
 function typology(y: number, h: number, area: number) {
@@ -32,9 +66,14 @@ function signedArea(r: number[]) {
 }
 
 self.onmessage = async (e: MessageEvent<Req>) => {
-  const { key, url, registryBins } = e.data
+  const { key, url, registryBins, lod } = e.data
   const reg = new Set(registryBins)
-  const { b }: { b: Rec[] } = await (await fetch(url)).json()
+  const { b, s = [] }: { b: Rec[]; s?: Street[] } = await (await fetch(url)).json()
+  // Low-detail overview tiles only contain skyline buildings. Road ribbons
+  // and facade edge lines are invisible at NYC-wide scale but expensive to
+  // generate and upload while panning.
+  const streets = lod ? ribbons(s.filter((x) => x[0] !== 3 && !x[3]), 0.06, 0) : { position: new Float32Array(0), index: new Uint32Array(0) }
+  const bridges = lod ? ribbons(s.filter((x) => x[0] === 3 || x[3]), 0.3, 1.8) : { position: new Float32Array(0), index: new Uint32Array(0) }
   let vCount = 0, iCount = 0
   for (const rec of b) for (const poly of rec.p) {
     let ringVerts = 0
@@ -47,9 +86,15 @@ self.onmessage = async (e: MessageEvent<Req>) => {
   const facade = new Float32Array(vCount * 3)
   const bid = new Float32Array(vCount)
   const index = new Uint32Array(iCount)
+  const nyuIndex = new Uint32Array(iCount)
+  const edgeEnds = new Uint32Array(b.length)
+  const edgePos: number[] = []
+  const edgeCol: number[] = []
+  let ni = 0
   const ends = new Uint32Array(b.length)
   const heights = new Float32Array(b.length)
   const bins = new Int32Array(b.length)
+  const years = new Uint16Array(b.length)
   const centers = new Float32Array(b.length * 2)
   let v = 0, ii = 0
 
@@ -58,6 +103,9 @@ self.onmessage = async (e: MessageEvent<Req>) => {
     const outer0 = rec.p[0][0]
     const area = Math.abs(signedArea(outer0)) / 100
     const style = typology(rec.y, h, area) + (rec.f ? 8 : 0) + (reg.has(rec.i) ? 16 : 0)
+    const isNyu = rec.f === 1 || reg.has(rec.i)
+    const out = isNyu ? nyuIndex : index
+    let w = isNyu ? ni : ii
     let cx = 0, cz = 0
     for (let i = 0; i < outer0.length; i += 2) { cx += outer0[i]; cz += outer0[i + 1] }
     centers[k * 2] = cx / 10 / (outer0.length / 2)
@@ -81,9 +129,19 @@ self.onmessage = async (e: MessageEvent<Req>) => {
             bid[v] = k
             v++
           }
-          if (sign < 0) { index.set([base, base + 1, base + 2, base, base + 2, base + 3], ii) }
-          else { index.set([base, base + 2, base + 1, base, base + 3, base + 2], ii) }
-          ii += 6
+          if (sign < 0) { out.set([base, base + 1, base + 2, base, base + 2, base + 3], w) }
+          else { out.set([base, base + 2, base + 1, base, base + 3, base + 2], w) }
+          w += 6
+          if (lod) {
+            const pi = (i + n - 1) % n
+            const px = ring[pi * 2] / 10, pz = ring[pi * 2 + 1] / 10
+            const d0x = ax - px, d0z = az - pz, l0 = Math.hypot(d0x, d0z) || 1
+            const turn = Math.abs((d0x * dz - d0z * dx) / (l0 * len))
+            const [r, g, bb] = isNyu ? [1, 1, 1] : [0.62, 0.64, 0.68]
+            edgePos.push(ax, h, az, bx, h, bz)
+            edgeCol.push(r, g, bb, r, g, bb)
+            if (turn > 0.35) { edgePos.push(ax, 0, az, ax, h, az); edgeCol.push(r * 0.35, g * 0.35, bb * 0.35, r, g, bb) }
+          }
           u += len
         }
       })
@@ -104,24 +162,32 @@ self.onmessage = async (e: MessageEvent<Req>) => {
       for (let t = 0; t < tris.length; t += 3) {
         const a = tris[t], c = tris[t + 1], d = tris[t + 2]
         const cross = (flat[c * 2 + 1] - flat[a * 2 + 1]) * (flat[d * 2] - flat[a * 2]) - (flat[c * 2] - flat[a * 2]) * (flat[d * 2 + 1] - flat[a * 2 + 1])
-        if (cross > 0) index.set([base + a, base + c, base + d], ii)
-        else index.set([base + a, base + d, base + c], ii)
-        ii += 3
+        if (cross > 0) out.set([base + a, base + c, base + d], w)
+        else out.set([base + a, base + d, base + c], w)
+        w += 3
       }
     }
+    if (isNyu) ni = w
+    else ii = w
     ends[k] = ii
+    edgeEnds[k] = edgePos.length / 3
     heights[k] = h
     bins[k] = rec.i
+    years[k] = rec.y
   })
 
   const msg: TileBuffers = {
     key,
-    position: position.subarray(0, v * 3),
-    normal: normal.subarray(0, v * 3),
-    facade: facade.subarray(0, v * 3),
-    bid: bid.subarray(0, v),
-    index: index.subarray(0, ii),
-    ends, heights, bins, centers,
+    position: position.length === v * 3 ? position : position.slice(0, v * 3),
+    normal: normal.length === v * 3 ? normal : normal.slice(0, v * 3),
+    facade: facade.length === v * 3 ? facade : facade.slice(0, v * 3),
+    bid: bid.length === v ? bid : bid.slice(0, v),
+    index: index.length === ii ? index : index.slice(0, ii),
+    nyuIndex: nyuIndex.length === ni ? nyuIndex : nyuIndex.slice(0, ni),
+    edges: new Float32Array(edgePos),
+    edgeColors: new Float32Array(edgeCol),
+    edgeEnds,
+    ends, heights, bins, years, centers, lod, streets, bridges,
   }
-  ;(self as unknown as Worker).postMessage(msg, [position.buffer, normal.buffer, facade.buffer, bid.buffer, index.buffer, ends.buffer, heights.buffer, bins.buffer, centers.buffer])
+  ;(self as unknown as Worker).postMessage(msg, [msg.position.buffer, msg.normal.buffer, msg.facade.buffer, msg.bid.buffer, msg.index.buffer, msg.nyuIndex.buffer, msg.edges.buffer, msg.edgeColors.buffer, edgeEnds.buffer, ends.buffer, heights.buffer, bins.buffer, years.buffer, centers.buffer, streets.position.buffer, streets.index.buffer, bridges.position.buffer, bridges.index.buffer])
 }

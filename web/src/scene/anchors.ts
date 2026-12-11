@@ -26,8 +26,12 @@ export function Projector() {
       const behind = v.z > 1 || v.z < -1
       const x = (v.x * 0.5 + 0.5) * size.width, y = (-v.y * 0.5 + 0.5) * size.height
       const off = behind || x < -200 || x > size.width + 200 || y < -200 || y > size.height + 200
-      el.style.visibility = off ? 'hidden' : 'visible'
-      if (!off) el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
+      const visibility = off ? 'hidden' : 'visible'
+      if (el.style.visibility !== visibility) el.style.visibility = visibility
+      if (!off) {
+        const transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`
+        if (el.style.transform !== transform) el.style.transform = transform
+      }
     }
   })
   return null

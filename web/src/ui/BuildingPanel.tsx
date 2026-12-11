@@ -3,10 +3,15 @@ import { useStore } from '../state/store'
 import { getForecastCurve, getTravel } from '../data/api'
 import { fmtHour, fmtSpan, openStatus } from '../data/hours'
 import { ACCURACY_LABEL, CATEGORY_LABEL, METHOD_LABEL } from '../data/registry'
-import { INDOOR_404, indoorRoute, searchableRooms } from '../data/indoor'
+import { indoorRoute, searchableRooms } from '../data/indoor'
+import { getRoomAvailability, type RoomAvailability } from '../data/rooms'
+import { addGoal } from '../data/goals'
+import MenuCard from './MenuCard'
+
+const st0 = () => useStore.getState()
 import { routeBetween, type WalkRoute } from '../data/walk'
 import { walkMinutes } from '../geo'
-import type { Forecast, Sourced, ScheduledActivity } from '../data/types'
+import type { Forecast, Sourced } from '../data/types'
 import OccupancyChart, { analyse } from './OccupancyChart'
 import { Section, StatusChip } from './Status'
 
@@ -22,11 +27,18 @@ export default function BuildingPanel() {
   const exploded = useStore((s) => s.exploded)
   const floor = useStore((s) => s.floor)
   const indoor = useStore((s) => s.indoor)
+  const interior = useStore((s) => s.interior)
+  const inside = useStore((s) => s.inside)
+  const roomSel = useStore((s) => s.room)
+  const [avail, setAvail] = useState<Sourced<RoomAvailability[]> | null>(null)
   const b = id ? registry?.byId.get(id) : null
   const [curve, setCurve] = useState<Sourced<Forecast>[]>([])
   const [travel, setTravel] = useState<{ from: string; route: WalkRoute; backend: { duration_seconds: number | null; provider: string } | null } | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const events = useStore((s) => s.events)
+
+  useEffect(() => { if (b && interior) getRoomAvailability(b, interior, new Date()).then(setAvail) }, [b?.id, interior])
 
   const status = useMemo(() => openStatus(b?.hoursKey, now), [b, now])
   const activities = useMemo(() => (schedule?.data.alternatives[alternative]?.activities ?? []).filter((a) => a.facility_id === b?.facilityId), [schedule, alternative, b])
@@ -52,27 +64,38 @@ export default function BuildingPanel() {
   }, [b?.id, schedule, alternative])
 
   if (!b) return null
+  const hereEvents = events.filter((e) => e.facility_id && e.facility_id === b.facilityId && e.end >= new Date().toISOString()).sort((x, y) => x.start.localeCompare(y.start))
   const g = b.geometry
-  const isHero = b.model.kind === 'hero'
+  const isHero = Boolean(b.geometry)
   const occ = curve.length ? analyse(curve, status.data.today?.span ?? null) : null
   const fraction = curve[0]?.data.unit !== 'minutes'
-  const rooms = isHero ? searchableRooms(INDOOR_404) : []
+  const rooms = interior ? searchableRooms(interior).slice(0, 60) : []
   const matches = query ? rooms.filter((r) => r.label!.toLowerCase().includes(query.toLowerCase())) : rooms
-  const route = indoor.target ? indoorRoute(INDOOR_404, 'entrance', indoor.target, indoor.accessible) : null
+  const route = interior && indoor.target ? indoorRoute(interior, 'entrance', indoor.target, indoor.accessible) : null
   const bestSlot = occ?.quiet.find((q) => q.h > (now.getHours() + now.getMinutes() / 60)) ?? occ?.quiet[0]
   const minutes = travel?.backend?.duration_seconds ? travel.backend.duration_seconds / 60 : travel ? walkMinutes(travel.route.meters) : null
 
   const addToSchedule = () => {
     const s = useStore.getState()
-    if (!s.schedule || !bestSlot) return
-    const start = new Date(now); start.setHours(Math.floor(bestSlot.h), 0, 0, 0)
-    const end = new Date(start.getTime() + 60 * 60000)
-    const act: ScheduledActivity = { id: `local-${b.id}-${start.getHours()}`, title: b.category === 'gym' ? 'Workout' : b.category === 'library' ? 'Study block' : `Visit ${b.short}`, kind: b.category === 'gym' ? 'gym' : b.category === 'library' ? 'study' : 'event', start: start.toISOString(), end: end.toISOString(), facility_id: b.facilityId!, fixed: false, reservation_id: null, forecast: curve.find((c) => new Date(c.data.at).getHours() === start.getHours())?.data ?? null }
-    const data = structuredClone(s.schedule.data)
-    const alt = data.alternatives[s.alternative]
-    alt.activities = [...alt.activities.filter((a) => a.id !== act.id), act].sort((x, y) => x.start.localeCompare(y.start))
-    s.set({ schedule: { ...s.schedule, data }, activeActivity: act.id })
+    if (!b.facilityId || !bestSlot) return
+    const kind = b.category === 'gym' ? 'gym' : b.category === 'library' ? 'study' : b.category === 'dining' ? 'meal' : b.category === 'lab' ? 'lab' : 'study'
+    const title = kind === 'gym' ? `Workout at ${b.short}` : kind === 'meal' ? `Meal at ${b.short}` : kind === 'lab' ? `Lab time at ${b.short}` : `Study at ${b.short}`
+    addGoal(s.planDate, { id: `${kind}-${b.id}`, title, kind, duration_minutes: kind === 'meal' ? 45 : 60, facility_ids: [b.facilityId], required: false })
     setAdded(fmtHour(bestSlot.h))
+  }
+
+  const directions = () => {
+    const s = useStore.getState()
+    if (!travel || travel.route.points.length < 2) return
+    s.set({ dayRoute: { legs: [{ from: travel.from, to: b.short, route: travel.route }], activeLeg: 0 }, layers: { ...s.layers, routes: true }, level: 'campus' })
+    s.fly({ kind: 'route' })
+    window.setTimeout(() => {
+      const st = useStore.getState()
+      if (st.selectedId !== b.id) return
+      const target = st.indoor.target ? st.interior?.nodes.find((n) => n.id === st.indoor.target) : null
+      st.set({ level: 'building', floor: target ? target.level : null, exploded: false })
+      st.fly({ kind: 'building', id: b.id, floor: target ? target.level : null })
+    }, st0().reducedMotion ? 1500 : 3500)
   }
 
   return (
@@ -80,11 +103,11 @@ export default function BuildingPanel() {
       <header className="bp__head">
         <div className="bp__eyebrow">
           <span className="mono">{CATEGORY_LABEL[b.category]}</span>
-          <span className="mono muted">{b.campus === 'manhattan' ? 'A · Washington Sq' : 'B · Downtown Brooklyn'}</span>
+          <span className="mono muted">{b.campus === 'manhattan' ? 'Manhattan' : b.campus === 'brooklyn' ? 'Brooklyn' : 'NYU, citywide'}</span>
         </div>
         <h2>{b.name}</h2>
         <p className="bp__addr mono">{b.address}</p>
-        <button className="icon-btn bp__close" aria-label="Close" onClick={() => { const s = useStore.getState(); s.select(null); s.fly(s.campus ? { kind: 'campus', campus: s.campus } : { kind: 'overview' }) }}>×</button>
+        <button className="icon-btn bp__close" aria-label="Close" onClick={() => useStore.getState().select(null)}>×</button>
       </header>
 
       <div className="bp__status">
@@ -120,7 +143,7 @@ export default function BuildingPanel() {
                 <div><dt>Quietest</dt><dd>{occ.quiet.map((q) => fmtHour(q.h)).join(', ')}</dd></div>
               </dl>
             )}
-            <p className="note">{curve[0].source}. Seasonal development model, not live counts.</p>
+            <p className="note">Model estimate by hour; not a live count.</p>
           </Section>
         )}
 
@@ -138,8 +161,8 @@ export default function BuildingPanel() {
             </div>
           )}
           <div className="actions">
-            <button className="btn btn--primary" disabled={!b.facilityId || !bestSlot || !!added} onClick={addToSchedule}>
-              {added ? `Added · ${added}` : bestSlot ? `Add at ${fmtHour(bestSlot.h)}` : 'Add to schedule'}
+            <button className="btn btn--primary" disabled={!b.facilityId || !!added} onClick={addToSchedule}>
+              {added ? 'Added to plans' : 'Add to my day'}
             </button>
             {travel && travel.route.points.length > 1 && (
               <button className="btn" onClick={() => {
@@ -150,61 +173,109 @@ export default function BuildingPanel() {
               }}>Show route</button>
             )}
           </div>
-          {added && <p className="note">Added to this device only — schedule sync needs the backend optimizer.</p>}
+          {added && <p className="note">Added to your plans — open Today and build your day to place it.</p>}
         </Section>
 
-        {isHero && (
-          <Section index="04" title="Floors" aside={<StatusChip status="illustrative" title={INDOOR_404.note} />}>
+        {isHero && interior && (
+          <Section index="04" title="Floors" aside={<StatusChip status={b.floors?.status ?? b.geometry?.floorsStatus ?? 'estimated'} title={b.floors?.source ?? 'Floor count from MapPLUTO where available, otherwise height ÷ 3.8 m'}>{interior.levels.length} floors</StatusChip>}>
             <div className="floors">
-              <button className={`seg${exploded ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); s.set({ exploded: !s.exploded, floor: null }); s.fly({ kind: 'building', id: b.id }) }}>
-                {exploded ? 'Assemble' : 'Explode levels'}
-              </button>
-              {INDOOR_404.levels.map((l) => (
-                <button key={l.index} className={`seg${floor === l.index ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); const f = s.floor === l.index ? null : l.index; s.set({ floor: f }); s.fly({ kind: 'building', id: b.id, floor: f }) }}>
-                  L{l.index + 1}
-                </button>
-              ))}
+              <button className={`seg${exploded ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); s.set({ exploded: !s.exploded, floor: null, inside: false }); s.fly({ kind: 'building', id: b.id }) }}>{exploded ? 'Stack' : 'Separate floors'}</button>
+              {floor !== null && <button className={`seg${inside ? ' is-on' : ''}`} onClick={() => { const s = useStore.getState(); const next = !s.inside; s.set({ inside: next, exploded: false }); s.fly(next ? { kind: 'inside', id: b.id, floor: floor } : { kind: 'building', id: b.id, floor }) }}>{inside ? 'Leave inside view' : 'Inside view'}</button>}
             </div>
-            <label className="search">
-              <span className="mono">Find room</span>
-              <input value={query} placeholder="Dance Studio, lockers…" onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <ul className="rooms">
-              {matches.map((r) => (
-                <li key={r.id}>
-                  <button className={indoor.target === r.id ? 'is-on' : ''} onClick={() => {
-                    const s = useStore.getState()
-                    s.set({ indoor: { ...s.indoor, target: r.id }, exploded: true, floor: null })
-                    s.fly({ kind: 'building', id: b.id })
-                  }}>
-                    <span>{r.label}</span><span className="mono muted">L{r.level + 1}</span>
+            <ol className="stack" aria-label="Floors">
+              {[...interior.levels].reverse().slice(0, 60).map((l) => (
+                <li key={l.index}>
+                  <button className={floor === l.index ? 'is-on' : ''} onClick={() => { const s = useStore.getState(); const f = s.floor === l.index ? null : l.index; s.set({ floor: f, exploded: false, inside: false, room: null }); s.fly({ kind: 'building', id: b.id, floor: f }) }}
+                    onDoubleClick={() => { const s = useStore.getState(); s.set({ floor: l.index, exploded: false, inside: true }); s.fly({ kind: 'inside', id: b.id, floor: l.index }) }}>
+                    <span className="num">{String(l.index + 1).padStart(2, '0')}</span>
+                    <span>{l.label}</span>
+                    <span className="muted">{interior.zones.filter((z) => z.level === l.index && z.kind !== 'core').length} spaces</span>
                   </button>
                 </li>
               ))}
-            </ul>
+            </ol>
+            <label className="search">
+              <span>Find a room</span>
+              <input value={query} placeholder="Room number or type" onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            {query && (
+              <ul className="rooms">
+                {matches.slice(0, 8).map((r) => (
+                  <li key={r.id}>
+                    <button className={indoor.target === r.id ? 'is-on' : ''} onClick={() => {
+                      const s = useStore.getState()
+                      s.set({ indoor: { ...s.indoor, target: r.id }, floor: r.level, exploded: false, inside: false, room: r.label ?? null })
+                      s.fly({ kind: 'building', id: b.id, floor: r.level })
+                    }}>
+                      <span>{r.label}</span><span className="muted num">{interior.levels[r.level]?.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <label className="toggle">
               <input type="checkbox" checked={indoor.accessible} onChange={(e) => useStore.getState().set({ indoor: { ...indoor, accessible: e.target.checked } })} />
               <span>Step-free route</span>
             </label>
             {route && (
               <ol className="steps">
-                <li>Enter from Lafayette Street</li>
-                {route.steps.map((s, i) => <li key={i}>{s}</li>)}
+                {travel && <li>Walk {Math.round(minutes ?? 0)} min from {travel.from}</li>}
+                <li>Enter at the main entrance</li>
+                {route.steps.map((st, i) => <li key={i}>{st}</li>)}
               </ol>
             )}
-            <p className="note">{INDOOR_404.note}</p>
+            {route && travel && <button className="btn" onClick={directions}>Show directions</button>}
+            {roomSel && <p className="sel-room">Selected · <strong>{roomSel}</strong></p>}
+            <p className="note">{interior.note}</p>
+          </Section>
+        )}
+
+        {avail && (avail.data.length > 0 || avail.status !== 'unavailable') && (
+          <Section index="05" title="Rooms" aside={<StatusChip status={avail.status} title={avail.source} />}>
+            <ul className="avail">
+              {avail.data.map((r) => (
+                <li key={r.roomId}>
+                  <button className={roomSel === r.label ? 'is-on' : ''} onClick={() => { const s = useStore.getState(); s.set({ room: r.label, floor: r.level, exploded: false }); s.fly({ kind: 'building', id: b.id, floor: r.level }) }}>
+                    <span className="avail__name">{r.label}</span>
+                    <span className="muted num">{r.capacity ? `${r.capacity} seats` : ''}</span>
+                    <span className="avail__slots">{r.slots.map((sl) => <i key={sl.start} className={sl.free ? 'is-free' : ''} title={`${timeOf(sl.start)} ${sl.free ? 'free' : 'taken'}`} />)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="note">{avail.source}. Booking needs your NYU login on LibCal; DAO never books without your confirmation.</p>
+          </Section>
+        )}
+
+        {b.category === 'dining' && (
+          <Section index="05" title="Today’s menu">
+            <MenuCard building={b} />
+          </Section>
+        )}
+
+        {hereEvents.length > 0 && (
+          <Section index="06" title="Events here">
+            <ul className="rows">
+              {hereEvents.slice(0, 6).map((e) => (
+                <li key={e.id}>
+                  <span className="num">{new Date(e.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })} {timeOf(e.start)}</span>
+                  <span>{e.title}</span>
+                  {e.source_url ? <a className="link-btn" href={e.source_url} target="_blank" rel="noreferrer">Details</a> : <span />}
+                </li>
+              ))}
+            </ul>
           </Section>
         )}
 
         {b.amenities && b.amenities.length > 0 && (
-          <Section index={isHero ? '05' : '04'} title="Facilities">
+          <Section index="07" title="Facilities">
             <ul className="amen">
               {b.amenities.map((a) => <li key={a.label}><span>{a.label}</span><StatusChip status={a.status} title={a.note} /></li>)}
             </ul>
           </Section>
         )}
 
-        <Section index={isHero ? '06' : '05'} title="Model & data">
+        <Section index="08" title="Model & data">
           <dl className="facts facts--grid">
             <div><dt>Model</dt><dd>{ACCURACY_LABEL[b.model.accuracy] ?? b.model.accuracy}</dd></div>
             {g && <div><dt>Roof height</dt><dd>{g.heightM.toFixed(1)} m <StatusChip status="measured" /></dd></div>}
@@ -215,7 +286,7 @@ export default function BuildingPanel() {
             {b.accessibility && <div><dt>Access</dt><dd><StatusChip status={b.accessibility.status} title={b.accessibility.note} /></dd></div>}
           </dl>
           {g?.note && <p className="note">{g.note}</p>}
-          {isHero && <p className="note">Facade composition, materials and openings are generated from the measured footprint and roof heights; they are not photo-verified.</p>}
+          {isHero && <p className="note">Massing and floor count are measured; facade pattern, materials and interiors are generated by construction era and are not photo-verified.</p>}
           <ul className="prov">
             {b.provenance.map((p) => <li key={p.url}><a href={p.url} target="_blank" rel="noreferrer">{p.label} ↗</a>{p.retrieved && <span className="mono muted">{p.retrieved}</span>}</li>)}
           </ul>
