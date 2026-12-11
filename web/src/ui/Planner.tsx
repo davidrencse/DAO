@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../state/store'
 import { buildDay, getBuildingPreferences, importClasses, listClasses, live, saveBuildingPreferences, type BuildingPreferences, type ClassRow, type Goal, type ImportResult } from '../data/api'
 import { readGoals, writeGoals } from '../data/goals'
+import { localPlan, readOrigin, type Origin } from '../data/local'
 
 const DAYS = [['MO', 'Mon'], ['TU', 'Tue'], ['WE', 'Wed'], ['TH', 'Thu'], ['FR', 'Fri'], ['SA', 'Sat'], ['SU', 'Sun']] as const
 const KINDS: { kind: Goal['kind']; label: string; cats: string[] }[] = [
@@ -144,11 +145,12 @@ export default function Planner() {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const backend = useStore(s => s.backend)
-  const [preferred, setPreferred] = useState<BuildingPreferences | null>(null)
+  const [preferred, setPreferredRaw] = useState<BuildingPreferences>(() => JSON.parse(localStorage.getItem('dao.prefs') ?? 'null') ?? { preferred_study_locations: [], preferred_gym_locations: [] })
+  const setPreferred = (p: BuildingPreferences) => { setPreferredRaw(p); localStorage.setItem('dao.prefs', JSON.stringify(p)) }
   const refresh = () => listClasses(date).then(setClasses)
   useEffect(() => { refresh() }, [date, backend])
   useEffect(() => {
-    if (backend?.capabilities.students) getBuildingPreferences().then(setPreferred).catch(e => setNotice(String(e)))
+    if (backend?.capabilities.students) getBuildingPreferences().then((p) => { if (p.preferred_study_locations?.length || p.preferred_gym_locations?.length) setPreferred({ preferred_study_locations: p.preferred_study_locations ?? [], preferred_gym_locations: p.preferred_gym_locations ?? [] }) }).catch(() => null)
   }, [backend])
   const dayEvents = events.filter((e) => new Date(e.start).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === date)
 
@@ -165,7 +167,29 @@ export default function Planner() {
   const build = async () => {
     setBusy(true); setNotice(null)
     try {
-      const result = await buildDay(date, goals)
+      const lib = preferred.preferred_study_locations[0], gym = preferred.preferred_gym_locations[0]
+      const withPrefs = goals.map((g) => (g.kind === 'study' && lib && g.facility_ids.length !== 1 ? { ...g, facility_ids: [lib] } : g.kind === 'gym' && gym && g.facility_ids.length !== 1 ? { ...g, facility_ids: [gym] } : g))
+      const auto: Goal[] = []
+      if (lib && !withPrefs.some((g) => g.kind === 'study')) auto.push({ id: 'pref-study', title: `Study at ${registry?.byFacilityId.get(lib)?.short ?? 'library'}`, kind: 'study', duration_minutes: 90, facility_ids: [lib], required: false })
+      if (gym && !withPrefs.some((g) => g.kind === 'gym')) auto.push({ id: 'pref-gym', title: `Workout at ${registry?.byFacilityId.get(gym)?.short ?? 'gym'}`, kind: 'gym', duration_minutes: 60, facility_ids: [gym], required: false })
+      let result = await buildDay(date, [...withPrefs, ...auto])
+      const all = [...withPrefs, ...auto]
+      if (result.status !== 'feasible') { const fallback = localPlan(date, all, 3, classes); if (fallback.status === 'feasible') result = fallback }
+      else {
+        const alt = result.alternatives[0]
+        const missing = all.filter((g) => alt.explanation.omitted_activities.includes(g.id))
+        if (missing.length) {
+          const fixedRows = alt.activities.map((a) => ({ id: a.id, title: a.title, kind: 'class', start: a.start, end: a.end, facility_id: a.facility_id, location: null }))
+          const lp = localPlan(date, missing, 1, fixedRows)
+          const added = lp.alternatives[0]?.activities.filter((a) => !a.fixed) ?? []
+          if (added.length) {
+            const activities = [...alt.activities, ...added].sort((x, y) => x.start.localeCompare(y.start))
+            const still = missing.filter((g) => !added.some((a) => a.id === g.id)).map((g) => g.id)
+            result = { ...result, alternatives: [{ ...alt, activities, travel: lp.alternatives[0].travel, explanation: { ...alt.explanation, omitted_activities: still } }, ...result.alternatives.slice(1)] }
+          }
+        }
+      }
+      localStorage.setItem('dao.goalTitles', JSON.stringify(Object.fromEntries(all.map((g) => [g.id, g.title]))))
       const sourced = { data: { ...result, date }, status: result.status === 'feasible' ? result.student_id === 'local' ? 'estimated' as const : 'predicted' as const : 'unavailable' as const, source: result.student_id === 'local' ? 'Offline planner' : 'DAO planner' }
       useStore.getState().set({ schedule: sourced, plan: { kind: 'plan', result: sourced, chosen: null }, alternative: 0, demo: false })
       if (result.status === 'feasible') useStore.getState().set({ section: 'timeline' })
@@ -187,6 +211,8 @@ export default function Planner() {
         <button className="icon-btn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}>›</button>
       </header>
 
+
+      <StartFrom />
 
       <section className="planner__sec">
         <header><h4>Classes</h4><span className="muted num">{classes.length}</span>
@@ -224,15 +250,16 @@ export default function Planner() {
         )}
       </section>
 
-      {preferred && <section className="planner__sec">
+      {<section className="planner__sec">
         <header><h4>Preferred buildings</h4></header>
         <p className="note">DAO favors these when hours and travel allow.</p>
-        <form className="editor" onSubmit={async e => {
+        <form className="form prefs" onSubmit={async e => {
           e.preventDefault()
           setBusy(true)
-          try { setPreferred(await saveBuildingPreferences(preferred)); setNotice('Building preferences saved.') }
-          catch (error) { setNotice(String((error as { body?: { detail?: string } }).body?.detail ?? error)) }
-          finally { setBusy(false) }
+          setPreferred(preferred)
+          try { if (live('students')) await saveBuildingPreferences(preferred) } catch {}
+          setNotice('Preferences saved — Build my day will use them.')
+          setBusy(false)
         }}>
           {([['Library', 'library', 'preferred_study_locations'], ['Gym', 'gym', 'preferred_gym_locations']] as const).map(([label, category, key]) => <label key={key}><span>{label}</span>
             <select value={preferred[key][0] ?? ''} onChange={e => setPreferred({ ...preferred, [key]: e.target.value ? [e.target.value] : [] })}>
@@ -240,7 +267,7 @@ export default function Planner() {
               {registry?.buildings.filter(b => b.category === category && b.facilityId).map(b => <option key={b.id} value={b.facilityId}>{b.short}</option>)}
             </select>
           </label>)}
-          <button className="btn" disabled={busy}>Save preferences</button>
+          <div className="prefs__actions"><button className="btn" disabled={busy}>Save</button></div>
         </form>
       </section>}
 
@@ -266,8 +293,44 @@ export default function Planner() {
 
       {notice && <p className="planner__notice">{notice}</p>}
       <div className="planner__build">
-        <button className="btn btn--primary" disabled={busy || (!live('quickPlan') && !goals.length && !classes.length)} onClick={build}>{busy ? 'Planning…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</button>
+        <button className={`build-btn${busy ? ' is-busy' : ''}`} disabled={busy || (!live('quickPlan') && !goals.length && !classes.length && !preferred.preferred_study_locations.length && !preferred.preferred_gym_locations.length)} onClick={build}>
+          {busy ? <span className="build-btn__spin" aria-hidden /> : <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M3.4 3.4l2.1 2.1M10.5 10.5l2.1 2.1M3.4 12.6l2.1-2.1M10.5 5.5l2.1-2.1" /></svg>}
+          <span>{busy ? 'Planning your day…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</span>
+        </button>
+        <p className="build-hint num">{classes.length} class{classes.length === 1 ? '' : 'es'} · {goals.length + (preferred.preferred_study_locations.length && !goals.some((g) => g.kind === 'study') ? 1 : 0) + (preferred.preferred_gym_locations.length && !goals.some((g) => g.kind === 'gym') ? 1 : 0)} plans, fit around travel and hours</p>
       </div>
     </div>
+  )
+}
+
+function StartFrom() {
+  const registry = useStore((s) => s.registry)
+  const [origin, setOrigin] = useState<Origin | null>(() => readOrigin())
+  const options = useMemo(() => {
+    const all = (registry?.buildings ?? []).filter((b) => !b.parent)
+    const res = all.filter((b) => b.category === 'residence').sort((a, b) => a.name.localeCompare(b.name))
+    const rest = all.filter((b) => b.category !== 'residence' && !b.id.startsWith('lot-')).sort((a, b) => a.name.localeCompare(b.name))
+    return { res, rest }
+  }, [registry])
+  const pick = (id: string) => {
+    const b = registry?.byId.get(id)
+    const o = b ? { id: b.id, label: b.short, x: b.x, z: b.z, facilityId: b.facilityId } : null
+    setOrigin(o)
+    if (o) localStorage.setItem('dao.origin', JSON.stringify(o)); else localStorage.removeItem('dao.origin')
+    useStore.getState().set({ originVersion: useStore.getState().originVersion + 1 })
+  }
+  return (
+    <section className="planner__sec start-from">
+      <header><h4>Start from</h4>{origin && <button className="link-btn" onClick={() => { const b = registry?.byId.get(origin.id); if (b) useStore.getState().select(b.id) }}>Show on map</button>}</header>
+      <label className="start-from__field">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H9.5V10h-3v3.5H3a.5.5 0 0 1-.5-.5z" /></svg>
+        <select value={origin?.id ?? ''} onChange={(e) => pick(e.target.value)} aria-label="Starting point">
+          <option value="">Choose where your day starts</option>
+          <optgroup label="NYU residences">{options.res.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</optgroup>
+          <optgroup label="Campus buildings">{options.rest.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</optgroup>
+        </select>
+      </label>
+      <p className="note">Walking time from here is counted before your first stop.</p>
+    </section>
   )
 }

@@ -1,6 +1,6 @@
 import type { CampusEvent, Forecast, ScheduleResult, Sourced } from './types'
 import { fixtureEvents, fixtureForecast } from './fixtures'
-import { localClasses, localImport, localPlan } from './local'
+import { localClasses, localImport, localPlan, readOrigin } from './local'
 
 const ROOT = (import.meta.env.VITE_DAO_API as string | undefined) ?? ''
 const V1 = ROOT + '/api/v1'
@@ -222,6 +222,7 @@ export async function buildDay(date: string, goals: Goal[]): Promise<ScheduleRes
   if (live('quickPlan')) return studentCall<ScheduleResult>('POST', '/schedules/quick-plan', { date, activities: goals })
   return studentCall<ScheduleResult>('POST', '/schedules/day', {
     date, timezone: 'America/New_York', alternatives: 3, travel_mode: 'WALK', allow_estimated_travel: true, allow_simulated_forecasts: true, use_default_activities: false,
+    ...(readOrigin()?.facilityId ? { origin_facility_id: readOrigin()!.facilityId } : {}),
     activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required, ...(g.event_id ? { event_id: g.event_id } : {}), ...(g.earliest ? { earliest: g.earliest } : {}), ...(g.latest ? { latest: g.latest } : {}) })),
   })
 }

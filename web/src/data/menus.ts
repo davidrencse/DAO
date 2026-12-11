@@ -64,6 +64,6 @@ function rotation(b: Building, date: string): Menu {
 const cache = new Map<string, Promise<Menu>>()
 export function getMenu(b: Building, date: string) {
   const key = b.id + date
-  if (!cache.has(key)) cache.set(key, liveMenu(b, date).then((m) => m ?? rotation(b, date)))
+  if (!cache.has(key)) cache.set(key, Promise.race([liveMenu(b, date), new Promise<null>((r) => setTimeout(() => r(null), 3500))]).then((m) => m ?? rotation(b, date)))
   return cache.get(key)!
 }

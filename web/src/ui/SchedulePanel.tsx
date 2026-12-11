@@ -31,6 +31,13 @@ export default function SchedulePanel() {
 
   if (!registry || !schedule) return null
   const alt = schedule.data.alternatives[alternative]
+  const titles: Record<string, string> = JSON.parse(localStorage.getItem('dao.goalTitles') ?? '{}')
+  const omittedNames = (alt?.explanation.omitted_activities ?? []).map((id) => titles[id] ?? schedule.data.alternatives.flatMap((x) => x.activities).find((a) => a.id === id)?.title ?? (id.startsWith('event-') ? 'an event' : id.replace(/^pref-/, '')))
+  const fixedCount = alt?.activities.filter((a) => a.fixed).length ?? 0
+  const planned = (alt?.activities.length ?? 0) - fixedCount
+  const walk = Math.round((alt?.travel ?? []).reduce((t, l) => t + (l.duration_seconds ?? 0), 0) / 60)
+  const raw = alt?.explanation.objective ?? ''
+  const summary = raw && !/^Activity priority/i.test(raw) ? raw : `${planned} plan${planned === 1 ? '' : 's'} fit around ${fixedCount} class${fixedCount === 1 ? '' : 'es'}${walk ? `, about ${walk} min of walking` : ''}. Busy times and travel are avoided where possible.`
   const acts = alt?.activities ?? []
   const legFor = (fromId: string) => dayRoute?.legs.findIndex((l) => l.from === fromId) ?? -1
   const backendLeg = (fromId: string) => alt?.travel.find((l) => l.from_activity_id === fromId)
@@ -180,8 +187,8 @@ export default function SchedulePanel() {
             })}
           </ol>
           <div className="why">
-            {alt?.explanation && <p>{alt.explanation.objective}</p>}
-            {alt?.explanation.omitted_activities.length ? <p className="note">Not placed: {alt.explanation.omitted_activities.join(', ')}</p> : null}
+            {alt && <p>{summary}</p>}
+            {omittedNames.length ? <p className="note">Couldn’t fit {omittedNames.join(', ')} — try a shorter length, another place or another day.</p> : null}
           </div>
           {schedule.data.differences?.length ? <div className="why"><strong>What changed</strong>{schedule.data.differences.map(d => <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.after && d.change !== 'removed' ? ` · ${t(d.after.start)}` : ''}</p>)}</div> : null}
           {reply && <p className="note" role="status">{reply}</p>}
