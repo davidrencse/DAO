@@ -6,7 +6,7 @@ Run `./run.sh`, then `cd web && npm run dev` and open the **Day planner** at `ht
 
 The planner needs fresh campus hours to place flexible blocks. Run `python -m dao.cli sync` in the activated environment with your backend settings, or enable scheduled sync. Estimated walking is opt-in; missing hours or unavailable routes are not replaced with sample data.
 
-Optional Todoist demo: set `DAO_TODOIST_TOKEN`, `DAO_TODOIST_PROJECT`, and `DAO_TODOIST_STUDENT` (the permitted local profile's student ID), then restart the backend. Import is read-only and single-account; do not use a personal token for a shared deployment.
+Todoist uses one server-configured connection: set `DAO_TODOIST_TOKEN` and `DAO_TODOIST_PROJECT`, then restart the backend. Every device uses that same project. Refresh reads Todoist. Approving a plan with “Approve & send to Todoist” creates one plan summary in the configured project; retries reuse the same request ID.
 
 ## Run
 

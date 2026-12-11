@@ -22,7 +22,6 @@ class Settings:
     artifact_dir: str = './data/models'
     todoist_token: str = ''
     todoist_project: str = ''
-    todoist_student: str = ''
 
     @classmethod
     def from_env(cls):
@@ -43,7 +42,6 @@ class Settings:
             artifact_dir=os.getenv('DAO_ARTIFACT_DIR', './data/models'),
             todoist_token=os.getenv('DAO_TODOIST_TOKEN', ''),
             todoist_project=os.getenv('DAO_TODOIST_PROJECT', ''),
-            todoist_student=os.getenv('DAO_TODOIST_STUDENT', ''),
         )
 
     def prepare(self):

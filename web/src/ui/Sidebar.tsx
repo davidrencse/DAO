@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useStore, type LayerKey } from '../state/store'
 import Planner from './Planner'
+import TodoList from './TodoList'
 import SchedulePanel from './SchedulePanel'
 import { importClasses, studentSession, live } from '../data/api'
 import { StatusChip } from './Status'
 
-export type Section = 'search' | 'timeline' | 'plan' | 'events' | 'uploads' | 'account' | 'settings' | 'about'
+export type Section = 'todoist' | 'search' | 'timeline' | 'plan' | 'events' | 'uploads' | 'account' | 'settings' | 'about'
 
 const ICON: Record<Section, string> = {
+  todoist: 'm3 4 2 2 3-3M10 5h4M3 10l2 2 3-3M10 11h4',
   search: 'M7 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm4-1 4 4',
   timeline: 'M3 2v12M3 4h7M3 8h10M3 12h5',
   plan: 'M2 3h12v11H2zM2 6h12M5 1v4M11 1v4M5 9h2M5 11h4',
@@ -184,6 +186,7 @@ export function EventToast() {
 type RailItem = { id: Section | 'places'; label: string; icon: string }
 const RAIL: RailItem[] = [
   { id: 'places', label: 'Buildings', icon: 'M2 14V5l4-2v11M6 14V7l4-2v9M10 14V8l4 1.5V14M1 14h14' },
+  { id: 'todoist', label: 'Todoist', icon: ICON.todoist },
   { id: 'plan', label: 'Plan', icon: ICON.plan },
   { id: 'timeline', label: 'Today', icon: ICON.timeline },
   { id: 'events', label: 'Events', icon: ICON.events },
@@ -306,7 +309,7 @@ function EventsTree() {
   )
 }
 
-const TITLE: Record<string, string> = { places: 'NYU Buildings', plan: 'Plan my day', timeline: 'Today', events: 'Events', uploads: 'Uploads', settings: 'Settings', about: 'About', account: 'Account', search: 'Search' }
+const TITLE: Record<string, string> = { todoist: 'Max’s Todoist', places: 'NYU Buildings', plan: 'Plan my day', timeline: 'Today', events: 'Events', uploads: 'Uploads', settings: 'Settings', about: 'About', account: 'Account', search: 'Search' }
 
 export default function Sidebar() {
   const section = (useStore((s) => s.section) ?? 'places') as Section | 'places'
@@ -358,6 +361,7 @@ export default function Sidebar() {
                 {section === 'events' && <EventsTree />}
                 {section === 'timeline' && (schedule ? <div className="col__scroll"><SchedulePanel /></div> : <div className="pane"><p className="note">Your day shows up here once it’s planned.</p><button className="btn btn--primary" onClick={() => useStore.getState().set({ section: 'plan' })}>Plan my day</button></div>)}
                 {section === 'plan' && <div className="col__scroll"><Planner /></div>}
+                {section === 'todoist' && <div className="col__scroll"><TodoList /></div>}
                 {section === 'uploads' && <div className="col__scroll"><Uploads /></div>}
                 {section === 'account' && <div className="col__scroll"><Account /></div>}
                 {section === 'settings' && <div className="col__scroll"><Settings /></div>}

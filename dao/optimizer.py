@@ -277,8 +277,9 @@ async def optimize(session, student, request, travel, previous=None, *, closure=
             loc=solver.Value(v['loc'])
             equal_start=model.NewBoolVar(f'eq_start_{len(alternatives)}_{len(scheduled)}')
             equal_loc=model.NewBoolVar(f'eq_loc_{len(alternatives)}_{len(scheduled)}')
-            model.Add(v['start']==start).OnlyEnforceIf(equal_start)
-            model.Add(v['start']!=start).OnlyEnforceIf(equal_start.Not())
+            model.AddAbsEquality((delta := model.NewIntVar(0, 3000, f'delta_{len(alternatives)}_{len(scheduled)}')), v['start'] - start)
+            model.Add(delta < 30).OnlyEnforceIf(equal_start)
+            model.Add(delta >= 30).OnlyEnforceIf(equal_start.Not())
             model.Add(v['loc']==loc).OnlyEnforceIf(equal_loc)
             model.Add(v['loc']!=loc).OnlyEnforceIf(equal_loc.Not())
             differences.extend([v['present'].Not(),equal_start.Not(),equal_loc.Not()])
@@ -291,6 +292,8 @@ async def optimize(session, student, request, travel, previous=None, *, closure=
                 entry['forecast'] = None
             if item['id'] in tasks:
                 entry['task_id'], task = tasks[item['id']]
+                if task.get('source') == 'todoist':
+                    entry['todoist_url'] = 'https://app.todoist.com/app/task/' + str(task['external_id'])
                 if not task['estimated_minutes']:
                     entry['estimated_minutes'] = node['duration']
                 end = b.astimezone(zone)
