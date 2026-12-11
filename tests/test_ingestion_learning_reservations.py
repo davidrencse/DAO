@@ -143,3 +143,67 @@ def test_reservation_explicit_authorization_idempotency_and_handoff(app,client,s
         asyncio.run(confirm(session,student_row,first['id'],approved,adapter))
         assert adapter.calls==1
         assert session.get(Reservation,first['id']).state!='confirmed'
+
+
+def test_browser_availability_parses_authoritative_local_times_and_checks_full_interval(app):
+    from dao.reservations import LibCal
+    from dao.db import Entity
+    adapter=LibCal(Settings())
+    async def catalog(url):
+        return '',[{'id':'1','capacity':1,'name':'Room 1'}]
+    async def grid(*args):
+        return None
+    class Browser:
+        async def inspect(self,url,start,end):
+            return {'slots':[{'itemId':1,'start':'2026-12-12 12:00:00','end':'2026-12-12 12:30:00'},{'itemId':1,'start':'2026-12-12 12:30:00','end':'2026-12-12 13:00:00'}]}
+    adapter.room_catalog=catalog
+    adapter.public_grid=grid
+    adapter.browser=Browser()
+    with app.state.sessions() as session:
+        facility=session.get(Entity,facility_id('bobst'))
+        start,end=datetime.fromisoformat('2026-12-12T12:00:00-05:00'),datetime.fromisoformat('2026-12-12T13:00:00-05:00')
+        result=asyncio.run(adapter.availability(facility,start,end,1,True))
+        assert result['status']=='available'
+        assert result['rooms'][0]['id']=='1'
+        result=asyncio.run(adapter.availability(facility,start,end+timedelta(minutes=15),1,True))
+        assert result['status']=='unavailable'
+
+
+def test_maps_cost_and_unit_allowances_persist_across_instances(app):
+    from dao.maps import GoogleMaps,MapsUnavailable
+    settings=Settings(maps_key='test-key',maps_daily_units=3,maps_daily_budget=.1,maps_unit_cost=.05)
+    first=GoogleMaps(settings,app.state.sessions)
+    second=GoogleMaps(settings,app.state.sessions)
+    first.consume(1)
+    second.consume(1)
+    with pytest.raises(MapsUnavailable,match='exhausted'):
+        first.consume(1)
+
+
+def test_cached_source_timestamps_do_not_get_refreshed_without_retrieval(app):
+    retrieved='2026-12-10T12:00:00+00:00'
+    with app.state.sessions() as session:
+        incoming=Incoming('hours','cached',{'date':'2026-12-12','intervals':[]},'https://nyu.libcal.com/',facility_id('bobst'),retrieved_at=retrieved)
+        for _ in range(2):
+            upsert_records(session,'cached-source',[incoming])
+        session.commit()
+        row=session.scalar(select(Record).where(Record.source_id=='cached-source'))
+        assert row.retrieved_at==retrieved
+        assert row.expires_at=='2026-12-11T12:00:00+00:00'
+
+
+def test_verified_sensor_pipeline_trains_and_serves_boosted_occupancy(client):
+    import math
+    at=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)-timedelta(days=28)
+    observations=[]
+    for index in range(224):
+        timestamp=at+timedelta(hours=index*3)
+        observations.append({'facility_id':facility_id('404'),'observed_at':timestamp.isoformat(),'occupancy_fraction':.5+.2*math.sin(timestamp.hour*math.pi/12),'measurement':'sensor'})
+    response=client.post('/api/v1/sources/authorized-sensor/observations',json={'source_url':'https://test-sensor.example/','observations':observations})
+    assert response.json()['imported']==224,response.text
+    trained=client.post(f'/api/v1/models/congestion/{facility_id("404")}/train').json()
+    assert trained['algorithm']=='lightgbm',trained
+    result=client.get(f'/api/v1/facilities/{facility_id("404")}/forecasts').json()
+    assert result['status']=='predicted'
+    assert result['model_version']==trained['version']
+    assert result['lower']<=result['mean']<=result['upper']

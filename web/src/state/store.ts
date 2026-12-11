@@ -1,0 +1,86 @@
+import { create } from 'zustand'
+import type { Registry } from '../data/registry'
+import type { CityMeta, CampusKey } from '../geo'
+import type { ScheduleResult, Sourced } from '../data/types'
+import type { WalkRoute } from '../data/walk'
+import type { BackendState } from '../data/api'
+
+export type Level = 'city' | 'campus' | 'building'
+export type LayerKey = 'labels' | 'status' | 'congestion' | 'routes' | 'events' | 'lots'
+
+export type CameraIntent =
+  | { kind: 'overview' }
+  | { kind: 'campus'; campus: CampusKey }
+  | { kind: 'building'; id: string; floor?: number | null }
+  | { kind: 'route' }
+  | { kind: 'reveal' }
+
+export type DayRoute = { legs: { from: string; to: string; route: WalkRoute }[]; activeLeg: number | null }
+
+type State = {
+  meta: CityMeta | null
+  registry: Registry | null
+  backend: BackendState | null
+  level: Level
+  campus: CampusKey | null
+  selectedId: string | null
+  hoveredId: string | null
+  layers: Record<LayerKey, boolean>
+  exploded: boolean
+  floor: number | null
+  iso: boolean
+  dusk: boolean
+  reducedMotion: boolean
+  perf: boolean
+  intent: CameraIntent & { nonce: number }
+  schedule: Sourced<ScheduleResult> | null
+  alternative: number
+  activeActivity: string | null
+  dayRoute: DayRoute | null
+  indoor: { target: string | null; accessible: boolean }
+  now: Date
+  stats: { tiles: number; triangles: number; calls: number; fps: number; geometries: number }
+  set: (p: Partial<State>) => void
+  fly: (intent: CameraIntent) => void
+  toggleLayer: (k: LayerKey) => void
+  select: (id: string | null) => void
+}
+
+const prefersReduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export const useStore = create<State>((set, get) => ({
+  meta: null,
+  registry: null,
+  backend: null,
+  level: 'city',
+  campus: null,
+  selectedId: null,
+  hoveredId: null,
+  layers: { labels: true, status: true, congestion: true, routes: true, events: false, lots: false },
+  exploded: false,
+  floor: null,
+  iso: false,
+  dusk: false,
+  reducedMotion: prefersReduced,
+  perf: false,
+  intent: { kind: 'reveal', nonce: 0 },
+  schedule: null,
+  alternative: 0,
+  activeActivity: null,
+  dayRoute: null,
+  indoor: { target: null, accessible: false },
+  now: new Date(),
+  stats: { tiles: 0, triangles: 0, calls: 0, fps: 0, geometries: 0 },
+  set: (p) => set(p),
+  fly: (intent) => set({ intent: { ...intent, nonce: get().intent.nonce + 1 } }),
+  toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),
+  select: (id) => {
+    if (!id) {
+      set({ selectedId: null, exploded: false, floor: null, level: get().campus ? 'campus' : 'city' })
+      return
+    }
+    const b = get().registry?.byId.get(id)
+    set({ selectedId: id, level: 'building', campus: b?.campus ?? get().campus, exploded: false, floor: null, indoor: { ...get().indoor, target: null } })
+    get().fly({ kind: 'building', id })
+  },
+}))
