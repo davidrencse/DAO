@@ -1,0 +1,322 @@
+{
+  "id": "fd68f2e6-c6be-4874-8802-8ffeda5f4bb0",
+  "student_id": "f3df0fc6-9c79-493d-9319-53412b52f23b",
+  "date": "2026-12-12",
+  "status": "scheduled",
+  "assistant_message": "I preserved 1 fixed commitment. Study at Bobst Library: 1:00 PM\u20132:00 PM. 45-minute workout at 404 Fitness: 5:00 PM\u20135:45 PM.",
+  "clarifications": [],
+  "assumptions": [
+    "All goals should be finished by 8 PM, so the planning day ends at 20:00 local time.",
+    "Your fixed class/commitment is preserved as-is and not scheduled as a flexible activity.",
+    "No meal or break was requested, so none were added.",
+    "Workout duration of 45 minutes was explicitly given, so the 60-minute workout default was not used.",
+    "No room reservation was requested, so no reservation is needed."
+  ],
+  "interpreted_request": {
+    "date": "2026-12-12",
+    "timezone": "America/New_York",
+    "day_start": 8,
+    "day_end": 20,
+    "activities": [
+      {
+        "id": "study-bobst-60",
+        "title": "Study at Bobst Library",
+        "kind": "study",
+        "duration_minutes": 60,
+        "facility_ids": [
+          "d7a745ea-794a-5fd0-a634-9b2e022c0de2"
+        ],
+        "earliest": null,
+        "latest": "2026-12-12T20:00:00-05:00",
+        "deadline": null,
+        "required": true,
+        "reservation_id": null,
+        "requires_reservation": false,
+        "eligibility": [],
+        "event_id": null,
+        "priority": 5
+      },
+      {
+        "id": "workout-404-45",
+        "title": "45-minute workout at 404 Fitness",
+        "kind": "gym",
+        "duration_minutes": 45,
+        "facility_ids": [
+          "5f195891-e599-57f7-9aed-c9b09f196beb"
+        ],
+        "earliest": "2026-12-12T17:00:00-05:00",
+        "latest": "2026-12-12T20:00:00-05:00",
+        "deadline": null,
+        "required": true,
+        "reservation_id": null,
+        "requires_reservation": false,
+        "eligibility": [],
+        "event_id": null,
+        "priority": 5
+      }
+    ],
+    "alternatives": 2,
+    "transition_buffer_minutes": 5,
+    "travel_mode": "WALK",
+    "allow_estimated_travel": true,
+    "allow_simulated_forecasts": true,
+    "use_default_activities": false,
+    "origin_facility_id": null
+  },
+  "schedule": {
+    "id": "4a2db06b-fa84-4192-a4b0-01ae2d756832",
+    "student_id": "f3df0fc6-9c79-493d-9319-53412b52f23b",
+    "date": "2026-12-12",
+    "status": "feasible",
+    "alternatives": [
+      {
+        "activities": [
+          {
+            "id": "ai-live-example:2026-12-12T15:00:00+00:00",
+            "title": "Synthetic verification class",
+            "kind": "class",
+            "start": "2026-12-12T15:00:00+00:00",
+            "end": "2026-12-12T16:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": true,
+            "reservation_id": null,
+            "forecast": null
+          },
+          {
+            "id": "study-bobst-60",
+            "title": "Study at Bobst Library",
+            "kind": "study",
+            "start": "2026-12-12T18:00:00+00:00",
+            "end": "2026-12-12T19:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+              "at": "2026-12-12T18:00:00+00:00",
+              "target": "library_occupancy",
+              "status": "simulated",
+              "mean": 0.3397,
+              "lower": 0.2209,
+              "upper": 0.4586,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          },
+          {
+            "id": "workout-404-45",
+            "title": "45-minute workout at 404 Fitness",
+            "kind": "gym",
+            "start": "2026-12-12T22:00:00+00:00",
+            "end": "2026-12-12T22:45:00+00:00",
+            "facility_id": "5f195891-e599-57f7-9aed-c9b09f196beb",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "5f195891-e599-57f7-9aed-c9b09f196beb",
+              "at": "2026-12-12T22:00:00+00:00",
+              "target": "gym_occupancy",
+              "status": "simulated",
+              "mean": 0.491,
+              "lower": 0.3656,
+              "upper": 0.6165,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          }
+        ],
+        "travel": [
+          {
+            "from_activity_id": "ai-live-example:2026-12-12T15:00:00+00:00",
+            "to_activity_id": "study-bobst-60",
+            "duration_seconds": 0,
+            "distance_meters": 0,
+            "status": "measured",
+            "provider": "same_location",
+            "mode": "WALK",
+            "reason": null,
+            "buffer_minutes": 5
+          },
+          {
+            "from_activity_id": "study-bobst-60",
+            "to_activity_id": "workout-404-45",
+            "duration_seconds": 540,
+            "distance_meters": 633,
+            "status": "estimated",
+            "provider": "google_routes",
+            "mode": "WALK",
+            "reason": "Seed coordinates are approximate",
+            "attribution": "Google Maps",
+            "buffer_minutes": 5
+          }
+        ],
+        "objective_score": 9765.0,
+        "solver_status": "OPTIMAL",
+        "optimality_bound": 9765.0,
+        "explanation": {
+          "objective": "Activity priority and preferences minus congestion, travel, idle gaps, and replanning disruption",
+          "grid_minutes": 15,
+          "travel_assumptions": [
+            "Seed coordinates are approximate"
+          ],
+          "omitted_activities": [],
+          "unavailable": []
+        }
+      },
+      {
+        "activities": [
+          {
+            "id": "ai-live-example:2026-12-12T15:00:00+00:00",
+            "title": "Synthetic verification class",
+            "kind": "class",
+            "start": "2026-12-12T15:00:00+00:00",
+            "end": "2026-12-12T16:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": true,
+            "reservation_id": null,
+            "forecast": null
+          },
+          {
+            "id": "study-bobst-60",
+            "title": "Study at Bobst Library",
+            "kind": "study",
+            "start": "2026-12-12T18:15:00+00:00",
+            "end": "2026-12-12T19:15:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+              "at": "2026-12-12T18:15:00+00:00",
+              "target": "library_occupancy",
+              "status": "simulated",
+              "mean": 0.3397,
+              "lower": 0.2209,
+              "upper": 0.4586,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          },
+          {
+            "id": "workout-404-45",
+            "title": "45-minute workout at 404 Fitness",
+            "kind": "gym",
+            "start": "2026-12-12T22:00:00+00:00",
+            "end": "2026-12-12T22:45:00+00:00",
+            "facility_id": "5f195891-e599-57f7-9aed-c9b09f196beb",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "5f195891-e599-57f7-9aed-c9b09f196beb",
+              "at": "2026-12-12T22:00:00+00:00",
+              "target": "gym_occupancy",
+              "status": "simulated",
+              "mean": 0.491,
+              "lower": 0.3656,
+              "upper": 0.6165,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          }
+        ],
+        "travel": [
+          {
+            "from_activity_id": "ai-live-example:2026-12-12T15:00:00+00:00",
+            "to_activity_id": "study-bobst-60",
+            "duration_seconds": 0,
+            "distance_meters": 0,
+            "status": "measured",
+            "provider": "same_location",
+            "mode": "WALK",
+            "reason": null,
+            "buffer_minutes": 5
+          },
+          {
+            "from_activity_id": "study-bobst-60",
+            "to_activity_id": "workout-404-45",
+            "duration_seconds": 540,
+            "distance_meters": 633,
+            "status": "estimated",
+            "provider": "google_routes",
+            "mode": "WALK",
+            "reason": "Seed coordinates are approximate",
+            "attribution": "Google Maps",
+            "buffer_minutes": 5
+          }
+        ],
+        "objective_score": 9765.0,
+        "solver_status": "OPTIMAL",
+        "optimality_bound": 9765.0,
+        "explanation": {
+          "objective": "Activity priority and preferences minus congestion, travel, idle gaps, and replanning disruption",
+          "grid_minutes": 15,
+          "travel_assumptions": [
+            "Seed coordinates are approximate"
+          ],
+          "omitted_activities": [],
+          "unavailable": []
+        }
+      }
+    ],
+    "explanations": []
+  },
+  "changes": [],
+  "required_actions": [],
+  "conversation": [
+    {
+      "role": "user",
+      "content": "Plan tomorrow around my fixed classes. I need 60 minutes of study at Bobst and a 45-minute workout at 404 Fitness after 5 PM. Finish by 8 PM."
+    },
+    {
+      "role": "assistant",
+      "content": "I preserved 1 fixed commitment. Study at Bobst Library: 1:00 PM\u20132:00 PM. 45-minute workout at 404 Fitness: 5:00 PM\u20135:45 PM."
+    }
+  ],
+  "model": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "external_data_sent": true,
+    "shared_data": "Request text, recent conversation, flexible goals, public campus information, preferences, and busy intervals; no student ID, token, or course names"
+  },
+  "information_status": {
+    "forecasts": "May include explicitly labeled development simulations",
+    "travel": "Estimated travel is permitted",
+    "reservations": "No reservations submitted"
+  }
+}

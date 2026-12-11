@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useStore, type LayerKey } from '../state/store'
 import { CATEGORY_LABEL } from '../data/registry'
-import SchedulePanel from './SchedulePanel'
+import Planner from './Planner'
 
 type Tab = 'today' | 'places' | 'layers'
 
@@ -53,7 +53,6 @@ function Layers() {
   const iso = useStore((s) => s.iso)
   const photo = useStore((s) => s.photo)
   const meta = useStore((s) => s.meta)
-  const backend = useStore((s) => s.backend)
   const attribution = useStore((s) => s.photoAttribution)
   return (
     <div className="layerpane">
@@ -79,7 +78,7 @@ function Layers() {
         {meta?.sources.map((s) => <li key={s.id}><a href={s.url} target="_blank" rel="noreferrer">{s.name}</a></li>)}
         {photo && attribution && <li>3D imagery: {attribution}</li>}
       </ul>
-      <p className="note">{meta ? `${meta.counts.buildings.toLocaleString()} buildings, all five boroughs.` : ''} Facades and interiors are generated; heights and footprints are measured. Crowd levels are model estimates{backend?.reachable ? '' : ' (sample data until the DAO server is running)'}.</p>
+      <p className="note">{meta ? `${meta.counts.buildings.toLocaleString()} buildings, all five boroughs.` : ''} Facades and interiors are generated; heights and footprints are measured. Crowd levels are model estimates.</p>
       <h4>Controls</h4>
       <dl className="keys">
         <dt>Drag</dt><dd>Pan</dd><dt>Right-drag</dt><dd>Orbit / tilt</dd><dt>Scroll</dt><dd>Zoom to cursor</dd>
@@ -109,7 +108,7 @@ export default function Sidebar() {
             ))}
           </nav>
           <div className="sidebar__body">
-            {tab === 'today' && <SchedulePanel />}
+            {tab === 'today' && <Planner />}
             {tab === 'places' && <Places />}
             {tab === 'layers' && <Layers />}
           </div>

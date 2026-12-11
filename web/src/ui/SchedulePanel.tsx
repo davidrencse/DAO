@@ -1,25 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
 import { walkMinutes } from '../geo'
-import { choosePlan, getPersonalPlan } from '../data/api'
-import { fixtureSchedule } from '../data/fixtures'
-import { nyParts } from '../data/hours'
-import { StatusChip } from './Status'
+import { choosePlan, live } from '../data/api'
 
 const KIND: Record<string, string> = { class: 'Class', meeting: 'Meeting', personal: 'Personal', study: 'Study', gym: 'Gym', meal: 'Meal', event: 'Event', lab: 'Lab', break: 'Break' }
 const t = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(' ', '').toLowerCase()
-
-function startDemo() {
-  const s = useStore.getState()
-  if (!s.registry) return
-  const ids = Object.fromEntries(s.registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!]))
-  s.set({ demo: true, alternative: 0, schedule: { data: fixtureSchedule(nyParts(new Date()).iso, ids), status: 'simulated', source: 'Demo day — sample data, not your schedule' } })
-}
-
-function exitDemo() {
-  const s = useStore.getState()
-  s.set({ demo: false, dayRoute: null, schedule: s.plan?.kind === 'plan' ? s.plan.result : null, alternative: s.plan?.kind === 'plan' ? s.plan.chosen ?? 0 : 0 })
-}
 
 export default function SchedulePanel() {
   const schedule = useStore((s) => s.schedule)
@@ -36,37 +21,8 @@ export default function SchedulePanel() {
   const timer = useRef<number | null>(null)
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
 
-  const today = new Date()
-  const header = (
-    <header className="sp__head">
-      <div className="sp__toggle">
-        <strong>{today.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</strong>
-        {schedule && <span className="muted">{schedule.data.alternatives[alternative]?.activities.length ?? 0} blocks</span>}
-      </div>
-      {demo && <StatusChip status="simulated" title={schedule?.source}>Sample</StatusChip>}
-    </header>
-  )
 
-  if (!registry) return null
-  if (!schedule) {
-    return (
-      <div className="sp">
-        {header}
-        {open && (
-          <div className="sp__empty">
-            <p className="sp__empty-title">{plan?.kind === 'empty' ? 'Nothing scheduled today' : plan?.kind === 'error' ? 'Couldn’t build a plan' : plan ? 'No plan yet' : 'Loading…'}</p>
-            {plan?.kind === 'empty' && <p className="note">Import your class calendar to plan around it.</p>}
-            {plan?.kind === 'error' && <p className="note">{plan.detail}</p>}
-            <div className="actions">
-              {plan?.kind === 'error' && <button className="btn" onClick={() => getPersonalPlan(nyParts(new Date()).iso).then((p) => useStore.getState().set({ plan: p, schedule: p.kind === 'plan' ? p.result : null }))}>Retry</button>}
-              <button className="btn" onClick={startDemo}>See a sample day</button>
-            </div>
-          </div>
-        )}
-      </div>
-    )
-  }
-
+  if (!registry || !schedule) return null
   const alt = schedule.data.alternatives[alternative]
   const acts = alt?.activities ?? []
   const legFor = (fromId: string) => dayRoute?.legs.findIndex((l) => l.from === fromId) ?? -1
@@ -102,7 +58,6 @@ export default function SchedulePanel() {
 
   return (
     <div className="sp">
-      {header}
       {open && (
         <>
           <div className="sp__alts" role="tablist">
@@ -157,9 +112,7 @@ export default function SchedulePanel() {
             {alt?.explanation.omitted_activities.length ? <p className="note">Not placed: {alt.explanation.omitted_activities.join(', ')}</p> : null}
           </div>
           <div className="sp__foot">
-            {demo ? <button className="btn" onClick={exitDemo}>Exit demo</button> : (
-              <button className="btn btn--primary" disabled={saving || chosen === alternative} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} chosen` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
-            )}
+            {live('dailyPlans') && <button className="btn" disabled={saving || chosen === alternative} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} chosen` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>}
           </div>
         </>
       )}

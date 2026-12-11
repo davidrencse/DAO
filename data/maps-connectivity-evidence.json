@@ -1,0 +1,13 @@
+{
+  "places_new": {
+    "ok": true
+  },
+  "geocoding": {
+    "ok": false,
+    "status": "REQUEST_DENIED"
+  },
+  "walking_routes": {
+    "ok": true,
+    "duration_seconds": 540.0
+  }
+}

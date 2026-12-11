@@ -360,3 +360,37 @@ button.level-tag, button.zone-label { cursor: pointer; pointer-events: auto; }
   .nav { bottom: calc(45vh + 12px); }
 }
 .panel--building { max-height: calc(100% - 220px); }
+.planner { padding: 4px 0 24px; }
+.planner__date { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 10px 16px; }
+.planner__date strong { font-size: 15px; font-weight: 600; }
+.planner__offline { margin: 0 16px 8px; padding: 10px 12px; font-size: 12.5px; color: var(--ink-2); border: 1px dashed var(--rule); }
+.planner__sec { padding: 10px 16px 12px; border-top: 1px solid var(--rule); }
+.planner__sec > header { display: flex; align-items: baseline; gap: 8px; }
+.planner__sec h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.planner__sec .link-btn { margin-left: auto; }
+.link-btn { font-size: 12.5px; color: var(--signal); }
+.link-btn:disabled { color: var(--ink-3); }
+.link-btn:hover:not(:disabled) { text-decoration: underline; }
+.rows { list-style: none; margin: 8px 0 0; padding: 0; }
+.rows li { display: grid; grid-template-columns: 96px 1fr auto; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+.rows li .muted { font-size: 12px; }
+.rows em { color: var(--ink-3); font-style: normal; }
+.file-btn { display: inline-block; margin-top: 10px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; border: 1px solid var(--rule); padding: 6px 10px; }
+.file-btn:hover { color: var(--ink); border-color: rgba(255,255,255,0.2); }
+.file-btn.is-disabled { opacity: 0.45; cursor: default; }
+.file-btn input { display: none; }
+.form { display: grid; gap: 10px; margin: 10px 0 4px; padding: 12px; background: var(--surface-2); }
+.form label { display: grid; gap: 4px; font-size: 12px; color: var(--ink-3); }
+.form input, .form select { font: inherit; font-size: 13px; color: var(--ink); background: #16171a; border: 1px solid var(--rule); padding: 7px 8px; border-radius: 2px; color-scheme: dark; }
+.form input:focus, .form select:focus { outline: none; border-color: var(--signal); }
+.form__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.form__error { margin: 0; color: #ff8a80; font-size: 12px; }
+.form .check { padding: 0; color: var(--ink-2); display: flex; }
+.days { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.days legend { font-size: 12px; color: var(--ink-3); margin-bottom: 4px; padding: 0; }
+.days button, .chips button { padding: 5px 8px; font-size: 12px; border: 1px solid var(--rule); color: var(--ink-2); border-radius: 2px; }
+.days button.is-on, .chips button.is-on { background: var(--signal); border-color: var(--signal); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.planner__notice { margin: 8px 16px 0; font-size: 12.5px; color: var(--ink-2); }
+.planner__build { padding: 12px 16px 0; }
+.planner__build .btn { width: 100%; padding: 10px; }

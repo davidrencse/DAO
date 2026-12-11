@@ -1,0 +1,430 @@
+{
+  "health": {
+    "status": "ok",
+    "service": "dao",
+    "version": "0.1.0"
+  },
+  "facility_count": 11,
+  "sources": [
+    {
+      "id": "nyu-library-hours",
+      "state": "healthy",
+      "last_attempt": "2026-12-11T16:32:21.534635+00:00",
+      "last_success": "2026-12-11T16:32:21.708934+00:00",
+      "count": 55,
+      "error": null
+    },
+    {
+      "id": "nyu-recreation-hours",
+      "state": "healthy",
+      "last_attempt": "2026-12-11T16:32:21.713475+00:00",
+      "last_success": "2026-12-11T16:32:22.233948+00:00",
+      "count": 219,
+      "error": null
+    },
+    {
+      "id": "nyu-library-events",
+      "state": "healthy",
+      "last_attempt": "2026-12-11T16:32:22.238982+00:00",
+      "last_success": "2026-12-11T16:32:22.741310+00:00",
+      "count": 40,
+      "error": null
+    },
+    {
+      "id": "nyu-engage",
+      "state": "never_synced",
+      "last_attempt": null,
+      "last_success": null,
+      "count": 0,
+      "error": null
+    },
+    {
+      "id": "luma-nyu",
+      "state": "never_synced",
+      "last_attempt": null,
+      "last_success": null,
+      "count": 0,
+      "error": null
+    }
+  ],
+  "event_count": 40,
+  "class_import": {
+    "imported": 1,
+    "ambiguities": [],
+    "status": "imported"
+  },
+  "schedule": {
+    "id": "34c9617b-4601-4317-988a-39ca936981cf",
+    "student_id": "54681722-8c2d-4cdd-ae63-bf074e593467",
+    "date": "2026-12-11",
+    "status": "feasible",
+    "alternatives": [
+      {
+        "activities": [
+          {
+            "id": "http-smoke-class:2026-12-11T15:00:00+00:00",
+            "title": "Verification example class",
+            "kind": "class",
+            "start": "2026-12-11T15:00:00+00:00",
+            "end": "2026-12-11T16:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": true,
+            "reservation_id": null,
+            "forecast": null
+          },
+          {
+            "id": "study",
+            "title": "Focused study",
+            "kind": "study",
+            "start": "2026-12-11T16:45:00+00:00",
+            "end": "2026-12-11T17:45:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+              "at": "2026-12-11T16:45:00+00:00",
+              "target": "library_occupancy",
+              "status": "simulated",
+              "mean": 0.4349,
+              "lower": 0.3105,
+              "upper": 0.5593,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          },
+          {
+            "id": "workout",
+            "title": "Workout",
+            "kind": "gym",
+            "start": "2026-12-11T18:00:00+00:00",
+            "end": "2026-12-11T19:00:00+00:00",
+            "facility_id": "de36e447-396a-53a5-9d36-f0b5207cc1d0",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "de36e447-396a-53a5-9d36-f0b5207cc1d0",
+              "at": "2026-12-11T18:00:00+00:00",
+              "target": "gym_occupancy",
+              "status": "simulated",
+              "mean": 0.4067,
+              "lower": 0.2834,
+              "upper": 0.53,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          }
+        ],
+        "travel": [
+          {
+            "from_activity_id": "http-smoke-class:2026-12-11T15:00:00+00:00",
+            "to_activity_id": "study",
+            "duration_seconds": 0,
+            "distance_meters": 0,
+            "status": "measured",
+            "provider": "same_location",
+            "mode": "WALK",
+            "reason": null,
+            "buffer_minutes": 5
+          },
+          {
+            "from_activity_id": "study",
+            "to_activity_id": "workout",
+            "duration_seconds": 187,
+            "distance_meters": 205,
+            "status": "estimated",
+            "provider": "geodesic_development_estimate",
+            "mode": "WALK",
+            "reason": "Google Maps credentials unavailable; approximate coordinates and street detour factor; route not verified",
+            "buffer_minutes": 5
+          }
+        ],
+        "objective_score": 14939.0,
+        "solver_status": "OPTIMAL",
+        "optimality_bound": 14939.0,
+        "explanation": {
+          "objective": "Activity priority and preferences minus congestion, travel, idle gaps, and replanning disruption",
+          "grid_minutes": 15,
+          "travel_assumptions": [
+            "Google Maps credentials unavailable; approximate coordinates and street detour factor; route not verified"
+          ],
+          "omitted_activities": [],
+          "unavailable": []
+        }
+      },
+      {
+        "activities": [
+          {
+            "id": "http-smoke-class:2026-12-11T15:00:00+00:00",
+            "title": "Verification example class",
+            "kind": "class",
+            "start": "2026-12-11T15:00:00+00:00",
+            "end": "2026-12-11T16:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": true,
+            "reservation_id": null,
+            "forecast": null
+          },
+          {
+            "id": "study",
+            "title": "Focused study",
+            "kind": "study",
+            "start": "2026-12-11T16:45:00+00:00",
+            "end": "2026-12-11T17:45:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+              "at": "2026-12-11T16:45:00+00:00",
+              "target": "library_occupancy",
+              "status": "simulated",
+              "mean": 0.4349,
+              "lower": 0.3105,
+              "upper": 0.5593,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          },
+          {
+            "id": "workout",
+            "title": "Workout",
+            "kind": "gym",
+            "start": "2026-12-11T18:15:00+00:00",
+            "end": "2026-12-11T19:15:00+00:00",
+            "facility_id": "de36e447-396a-53a5-9d36-f0b5207cc1d0",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "de36e447-396a-53a5-9d36-f0b5207cc1d0",
+              "at": "2026-12-11T18:15:00+00:00",
+              "target": "gym_occupancy",
+              "status": "simulated",
+              "mean": 0.4067,
+              "lower": 0.2834,
+              "upper": 0.53,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          }
+        ],
+        "travel": [
+          {
+            "from_activity_id": "http-smoke-class:2026-12-11T15:00:00+00:00",
+            "to_activity_id": "study",
+            "duration_seconds": 0,
+            "distance_meters": 0,
+            "status": "measured",
+            "provider": "same_location",
+            "mode": "WALK",
+            "reason": null,
+            "buffer_minutes": 5
+          },
+          {
+            "from_activity_id": "study",
+            "to_activity_id": "workout",
+            "duration_seconds": 187,
+            "distance_meters": 205,
+            "status": "estimated",
+            "provider": "geodesic_development_estimate",
+            "mode": "WALK",
+            "reason": "Google Maps credentials unavailable; approximate coordinates and street detour factor; route not verified",
+            "buffer_minutes": 5
+          }
+        ],
+        "objective_score": 14924.0,
+        "solver_status": "OPTIMAL",
+        "optimality_bound": 14924.0,
+        "explanation": {
+          "objective": "Activity priority and preferences minus congestion, travel, idle gaps, and replanning disruption",
+          "grid_minutes": 15,
+          "travel_assumptions": [
+            "Google Maps credentials unavailable; approximate coordinates and street detour factor; route not verified"
+          ],
+          "omitted_activities": [],
+          "unavailable": []
+        }
+      },
+      {
+        "activities": [
+          {
+            "id": "http-smoke-class:2026-12-11T15:00:00+00:00",
+            "title": "Verification example class",
+            "kind": "class",
+            "start": "2026-12-11T15:00:00+00:00",
+            "end": "2026-12-11T16:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": true,
+            "reservation_id": null,
+            "forecast": null
+          },
+          {
+            "id": "study",
+            "title": "Focused study",
+            "kind": "study",
+            "start": "2026-12-11T17:00:00+00:00",
+            "end": "2026-12-11T18:00:00+00:00",
+            "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+              "at": "2026-12-11T17:00:00+00:00",
+              "target": "library_occupancy",
+              "status": "simulated",
+              "mean": 0.4425,
+              "lower": 0.3179,
+              "upper": 0.5672,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          },
+          {
+            "id": "workout",
+            "title": "Workout",
+            "kind": "gym",
+            "start": "2026-12-11T18:15:00+00:00",
+            "end": "2026-12-11T19:15:00+00:00",
+            "facility_id": "de36e447-396a-53a5-9d36-f0b5207cc1d0",
+            "fixed": false,
+            "reservation_id": null,
+            "forecast": {
+              "facility_id": "de36e447-396a-53a5-9d36-f0b5207cc1d0",
+              "at": "2026-12-11T18:15:00+00:00",
+              "target": "gym_occupancy",
+              "status": "simulated",
+              "mean": 0.4067,
+              "lower": 0.2834,
+              "upper": 0.53,
+              "unit": "fraction",
+              "model_version": "9baa73911e3a70ee",
+              "observation_count": 0,
+              "uncertainty": "95% approximate beta credible interval conditional on development model; excludes model bias",
+              "training_provenance": {
+                "generator": "dao.synthetic.v1",
+                "seed": 2026,
+                "information_status": "simulated",
+                "contains_real_occupancy": false
+              },
+              "reason": "Development seasonal model; target-specific transfer and wait/delay scales are simulated assumptions"
+            }
+          }
+        ],
+        "travel": [
+          {
+            "from_activity_id": "http-smoke-class:2026-12-11T15:00:00+00:00",
+            "to_activity_id": "study",
+            "duration_seconds": 0,
+            "distance_meters": 0,
+            "status": "measured",
+            "provider": "same_location",
+            "mode": "WALK",
+            "reason": null,
+            "buffer_minutes": 5
+          },
+          {
+            "from_activity_id": "study",
+            "to_activity_id": "workout",
+            "duration_seconds": 187,
+            "distance_meters": 205,
+            "status": "estimated",
+            "provider": "geodesic_development_estimate",
+            "mode": "WALK",
+            "reason": "Google Maps credentials unavailable; approximate coordinates and street detour factor; route not verified",
+            "buffer_minutes": 5
+          }
+        ],
+        "objective_score": 14923.0,
+        "solver_status": "OPTIMAL",
+        "optimality_bound": 14923.0,
+        "explanation": {
+          "objective": "Activity priority and preferences minus congestion, travel, idle gaps, and replanning disruption",
+          "grid_minutes": 15,
+          "travel_assumptions": [
+            "Google Maps credentials unavailable; approximate coordinates and street detour factor; route not verified"
+          ],
+          "omitted_activities": [],
+          "unavailable": []
+        }
+      }
+    ],
+    "explanations": []
+  },
+  "integrations": {
+    "google_maps": {
+      "configured": false,
+      "daily_units": 100,
+      "daily_budget_usd": 1.0,
+      "unit_cost_allowance_usd": 0.05,
+      "content_cache": "disabled"
+    },
+    "adaption": {
+      "configured": true,
+      "external_training_enabled": false
+    },
+    "deepseek": {
+      "configured": true,
+      "per_request_authorization_required": true
+    },
+    "libcal": {
+      "public_discovery": true,
+      "authorized_api_configured": false,
+      "autonomous_submission_enabled": false,
+      "authentication": "user_handoff"
+    },
+    "scheduled_sync_enabled": false,
+    "authentication": {
+      "service_key_configured": false,
+      "admin_key_configured": false,
+      "student_token_required": true
+    },
+    "development_only": true
+  },
+  "student_isolation": "verified",
+  "api_path_count": 42
+}
