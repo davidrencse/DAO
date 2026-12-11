@@ -22,11 +22,12 @@ def task_activities(session, student, request, zone):
     activities, tasks = [], {}
     for ident in request.task_ids:
         item = student_task(session,student,ident).payload
-        if item['status']!='open' or not item.get('available',True) or not item['estimated_minutes']:
+        duration = item['estimated_minutes'] or request.default_task_minutes
+        if item['status']!='open' or not item.get('available',True) or not duration:
             raise ValueError('Selected tasks must be open, available, and have an effort estimate')
         due = datetime.fromisoformat(item['due_at']).astimezone(zone).date() if item.get('due_at') else item.get('due_on')
         urgent = bool(due and str(due)<=str(request.date))
-        activity = ActivityRequest(id='task:'+ident,title=item['title'],kind='study',duration_minutes=item['estimated_minutes'],priority=min(100,item['priority']+10*urgent))
+        activity = ActivityRequest(id='task:'+ident,title=item['title'],kind='study',duration_minutes=duration,priority=min(100,item['priority']+10*urgent))
         tasks[activity.id] = (ident,item)
         activities.append(activity)
     if set(tasks).intersection(a.id for a in request.activities):
@@ -34,15 +35,16 @@ def task_activities(session, student, request, zone):
     return activities,tasks
 
 
-def save_schedule(session, student, request, alternatives, explanations, facilities, revision):
+def save_schedule(session, student, request, alternatives, explanations, facilities, revision, *, preview=False):
     ident = str(uuid4())
     result = {'id':ident,'student_id':student.id,'date':str(request.date),'status':'feasible','alternatives':alternatives,'explanations':explanations,'task_ids':request.task_ids,'request':request.model_dump(mode='json'),'input_facility_ids':facilities,'input_revision':revision}
-    session.add(Artifact(id=ident,kind='schedule',state='ready',payload=result))
-    session.commit()
+    if not preview:
+        session.add(Artifact(id=ident,kind='schedule',state='ready',payload=result))
+        session.commit()
     return result
 
 
-async def optimize(session, student, request, travel, previous=None):
+async def optimize(session, student, request, travel, previous=None, *, closure=None):
     zone = ZoneInfo(request.timezone)
     base = datetime.combine(request.date, time.min, zone).astimezone(timezone.utc)
     def minute(value):
@@ -139,6 +141,8 @@ async def optimize(session, student, request, travel, previous=None):
                     if start<earliest or end>latest:
                         continue
                     a,b = base+timedelta(minutes=start),base+timedelta(minutes=end)
+                    if closure and facility_id==closure[0] and a<closure[2] and b>closure[1]:
+                        continue
                     if not any(event_time(i['start'])<=a and b<=event_time(i['end']) for i in hours['intervals']):
                         continue
                     prediction = forecast(session,facility,a)
@@ -172,7 +176,7 @@ async def optimize(session, student, request, travel, previous=None):
         if not activities and (not request.use_default_activities or started):
             alternative = {'activities':history,'travel':[],'objective_score':0,'solver_status':'NO_ACTIVITIES_REQUESTED','explanation':{'objective':'No remaining activities','grid_minutes':15,'travel_assumptions':[],'omitted_activities':[],'unavailable':[]}}
             revision = plan_inputs_revision(session,student,request.date,request.task_ids,[])
-            return save_schedule(session,student,request,[alternative],[],[],revision)
+            return save_schedule(session,student,request,[alternative],[],[],revision,preview=closure is not None)
         return infeasible(unavailable or [{'code':'no_activities_available'}], 'unknown')
     location_ids = sorted({option[1] for node in nodes for option in node['options']} | ({request.origin_facility_id} if request.origin_facility_id else set()))
     if any(location not in facilities for location in location_ids):
@@ -284,6 +288,8 @@ async def optimize(session, student, request, travel, previous=None):
                 entry['forecast'] = None
             if item['id'] in tasks:
                 entry['task_id'], task = tasks[item['id']]
+                if not task['estimated_minutes']:
+                    entry['estimated_minutes'] = node['duration']
                 end = b.astimezone(zone)
                 entry['late'] = end>datetime.fromisoformat(task['due_at']) if task.get('due_at') else bool(task.get('due_on') and str(end.date())>task['due_on'])
             elif item.get('task_id'):
@@ -310,7 +316,7 @@ async def optimize(session, student, request, travel, previous=None):
         return infeasible([{'code':'solver_timeout','detail':'Planner could not determine feasibility within its time limit'}]+unavailable,'unknown')
     if not alternatives:
         return infeasible([{'code':'no_feasible_route_or_schedule','detail':'Known opening slots, travel constraints, fixed commitments, or required activities conflict; unknown routes are disallowed'}]+unavailable)
-    return save_schedule(session,student,request,alternatives,unavailable,location_ids,revision)
+    return save_schedule(session,student,request,alternatives,unavailable,location_ids,revision,preview=closure is not None)
 
 
 def schedule_diff(previous,current):

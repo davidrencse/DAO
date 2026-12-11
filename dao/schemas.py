@@ -124,6 +124,7 @@ class DayRequest(Strict):
     day_end: int = Field(default=22, ge=1, le=24)
     activities: list[ActivityRequest] = Field(default_factory=list, max_length=15)
     task_ids: list[str] = Field(default_factory=list, max_length=15)
+    default_task_minutes: int | None = Field(default=None, ge=5, le=480)
     alternatives: int = Field(default=3, ge=1, le=5)
     transition_buffer_minutes: int = Field(default=5, ge=0, le=60)
     travel_mode: Literal['WALK', 'TRANSIT'] = 'WALK'
@@ -192,6 +193,17 @@ class PrepareReservation(Interval):
 class ConfirmReservation(Strict):
     authorization_token: str = Field(min_length=20, max_length=200)
     explicitly_authorized: bool
+
+
+class QuickPlanRequest(Strict):
+    date: date
+    activities: list[ActivityRequest] = Field(default_factory=list, max_length=11)
+
+
+class SimulateClosureRequest(Strict):
+    date: date
+    schedule_id: str
+    alternative_index: int = Field(default=0, ge=0, le=4)
 
 
 class ReplanRequest(Strict):

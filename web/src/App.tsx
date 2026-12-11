@@ -47,7 +47,16 @@ export default function App() {
       const fa = registry.byFacilityId.get(a.facility_id), fb = registry.byFacilityId.get(b.facility_id)
       const route = fa && fb ? await routeBetween([fa.x, fa.z], [fb.x, fb.z]) : { points: [], meters: 0, status: 'unavailable' as const }
       return { from: a.id, to: b.id, route }
-    })).then((legs) => { if (alive) useStore.getState().set({ dayRoute: { legs, activeLeg: null } }) })
+    })).then((legs) => {
+      if (!alive) return
+      const state = useStore.getState()
+      state.set({ dayRoute: { legs, activeLeg: null } })
+      if (legs.some(leg => leg.route.points.length) && (schedule.data.quick_plan || schedule.data.simulation)) {
+        state.select(null)
+        state.set({ level: 'campus', layers: { ...state.layers, routes: true } })
+        state.fly({ kind: 'route' })
+      }
+    })
     return () => { alive = false }
   }, [schedule, alternative, registry])
 

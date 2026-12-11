@@ -33,10 +33,12 @@ export default function Planner() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const working = useRef(false)
+  const baseline = useRef<{ plan: PlanResult; alternative: number } | null>(null)
+  const [action, setAction] = useState<'plan' | 'closure' | null>(null)
   const locations = registry?.buildings.filter(b => b.facilityId) ?? []
 
   function show(plan: PlanResult, index = 0) {
-    useStore.getState().set({ schedule: { data: plan, status: plan.status === 'feasible' ? 'predicted' : 'unavailable', source: 'DAO planner' }, alternative: index, dayRoute: null, activeActivity: null })
+    useStore.getState().set({ schedule: { data: plan, status: plan.status === 'feasible' ? 'predicted' : 'unavailable', source: plan.simulation ? 'Closure simulation' : 'DAO planner' }, alternative: index, dayRoute: null, activeActivity: null })
   }
 
   async function run(job: () => Promise<void>) {
@@ -69,6 +71,27 @@ export default function Planner() {
     }
   }
 
+  async function quickPlan() {
+    setAction('plan')
+    try {
+      const profile = await plannerProfile()
+      const result = await plannerCall<PlanResult>(profile, '/schedules/quick-plan', 'POST', { date: day, activities: goals })
+      baseline.current = null
+      show(result)
+      if (result.status === 'feasible') dialog.current?.close()
+    } finally { setAction(null) }
+  }
+
+  async function simulateClosure() {
+    if (!schedule?.data.id || schedule.data.status !== 'feasible' || schedule.status === 'simulated' || schedule.data.simulation) return
+    setAction('closure')
+    try {
+      const result = await plannerCall<PlanResult>(await plannerProfile(), '/schedules/simulate-closure', 'POST', { date: schedule.data.date, schedule_id: schedule.data.id, alternative_index: alternative })
+      baseline.current = { plan: schedule.data, alternative }
+      show(result)
+    } finally { setAction(null) }
+  }
+
   async function generate(replan: boolean) {
     const body = { date: day, task_ids: selected, activities: goals, use_default_activities: false, allow_estimated_travel: estimated, allow_simulated_forecasts: false }
     const profile = await plannerProfile()
@@ -93,7 +116,12 @@ export default function Planner() {
   const pickLocation = (selectedId?: string | null) => <><option value="">Unresolved location</option>{locations.map(b => <option key={b.id} value={b.facilityId}>{b.short}</option>)}{selectedId && !locations.some(b => b.facilityId === selectedId) && <option value={selectedId}>Existing campus facility</option>}</>
 
   return <>
-    <button className="seg planner-launch" onClick={() => { dialog.current?.showModal(); void run(() => refresh(day, !schedule)) }}>Day planner</button>
+    <div className="planner-launch" aria-label="Day planning actions">
+      <button className="seg is-on" disabled={busy} onClick={() => void run(quickPlan)}>{action === 'plan' ? 'Planning…' : 'Plan my day'}</button>
+      {schedule?.data.simulation && baseline.current ? <button className="seg" disabled={busy} onClick={() => { const original = baseline.current; if (original) show(original.plan, original.alternative); baseline.current = null }}>Restore original</button> : schedule?.data.status === 'feasible' && schedule.status !== 'simulated' && schedule.data.alternatives[alternative]?.activities.some(a => !a.fixed && Date.parse(a.start) > Date.now()) && <button className="seg" disabled={busy} onClick={() => void run(simulateClosure)}>{action === 'closure' ? 'Simulating…' : 'Simulate closure'}</button>}
+      <button className="seg" onClick={() => { dialog.current?.showModal(); void run(() => refresh(day, !schedule)) }}>Day planner</button>
+      {notice && !dialog.current?.open && <span className="mono planner-launch__notice" role="status">{notice}</span>}
+    </div>
     <dialog className="planner-dialog" ref={dialog} aria-labelledby="planner-title">
       <header><div><span className="mono muted">DAO / DAY CONTROL</span><h2 id="planner-title">Plan your day</h2></div><button className="seg" onClick={() => dialog.current?.close()}>Close</button></header>
       <fieldset disabled={busy}>
@@ -129,7 +157,7 @@ export default function Planner() {
         <footer><label><input type="checkbox" checked={estimated} onChange={e => setEstimated(e.target.checked)} /> Allow estimated walking</label><div>
           <button className="seg is-on" onClick={() => void run(() => generate(false))}>Generate plan</button>
           {choice && <button className="seg" onClick={() => void run(() => generate(true))}>Replan saved day</button>}
-          {schedule?.data.date === day && schedule.status !== 'simulated' && schedule.data.status === 'feasible' && <button className="seg" onClick={() => void run(async () => { const saved = await plannerCall<Choice>(await plannerProfile(), `/daily-plans/${day}`, 'PUT', { schedule_id: schedule.data.id, alternative_index: alternative }); setChoice(saved); setNotice('Plan saved.') })}>Use plan {String.fromCharCode(65 + alternative)}</button>}
+          {schedule?.data.date === day && schedule.status !== 'simulated' && !schedule.data.simulation && schedule.data.status === 'feasible' && <button className="seg" onClick={() => void run(async () => { const saved = await plannerCall<Choice>(await plannerProfile(), `/daily-plans/${day}`, 'PUT', { schedule_id: schedule.data.id, alternative_index: alternative }); setChoice(saved); setNotice('Plan saved.') })}>Use plan {String.fromCharCode(65 + alternative)}</button>}
           {choice && !choice.stale && <button className="seg" onClick={() => void run(async () => { const blob = await plannerCall<Blob>(await plannerProfile(), `/daily-plans/${day}/calendar.ics`); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `dao-${day}.ics`; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000) })}>Export .ics</button>}
           {registry && <button className="seg" onClick={() => { const ids = Object.fromEntries(locations.map(b => [b.id, b.facilityId!])); useStore.getState().set({ schedule: { data: fixtureSchedule(day, ids), status: 'simulated', source: 'Explicit sample day' }, alternative: 0, dayRoute: null, activeActivity: null }); dialog.current?.close() }}>View sample</button>}
         </div></footer>
