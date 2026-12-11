@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import Scene from './scene/Scene'
 import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
-import { getSchedule, probeBackend } from './data/api'
+import { getForecast, getSchedule, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
 import { nyParts } from './data/hours'
 import BuildingPanel from './ui/BuildingPanel'
 import SchedulePanel from './ui/SchedulePanel'
+import Labels from './ui/Labels'
 import { DataStatus, Dock, PerfHud, TopBar } from './ui/Chrome'
 
 export default function App() {
@@ -31,6 +32,14 @@ export default function App() {
     getSchedule(nyParts(new Date()).iso, ids).then((schedule) => useStore.getState().set({ schedule }))
   }, [registry])
 
+  const now = useStore((s) => s.now)
+  useEffect(() => {
+    if (!registry) return
+    const list = registry.buildings.filter((b) => b.facilityId && !b.contains)
+    Promise.all(list.map(async (b) => [b.id, (await getForecast(b.facilityId!, now, b.category === 'dining' ? 'dining_wait' : undefined)).data] as const))
+      .then((pairs) => useStore.getState().set({ forecasts: Object.fromEntries(pairs) }))
+  }, [registry, now])
+
   useEffect(() => {
     if (!schedule || !registry) return
     const acts = schedule.data.alternatives[alternative]?.activities ?? []
@@ -47,6 +56,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="stage"><Scene /></div>
+      <Labels />
       <TopBar />
       <SchedulePanel />
       {selectedId && <BuildingPanel key={selectedId} />}

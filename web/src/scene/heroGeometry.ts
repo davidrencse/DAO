@@ -31,7 +31,7 @@ function distToStreets(p: THREE.Vector2, streets: StreetData['s']) {
   return best
 }
 
-export function buildLayout(geo: FootprintGeometry & { parts?: { bin: number; heightM: number; rings: number[][][] }[] }, streetData: StreetData, totalFloors: number): HeroLayout {
+export function buildLayout(geo: FootprintGeometry, streetData: StreetData, totalFloors: number): HeroLayout {
   const srcParts = geo.parts ?? [{ bin: geo.bin, heightM: geo.heightM, rings: geo.rings }]
   const [cx, cz] = geo.centroid
   const near = streetData.s.filter((s) => s.t !== 3 && Math.hypot(s.p[0] / 10 - cx, s.p[1] / 10 - cz) < 260)

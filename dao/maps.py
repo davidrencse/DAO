@@ -56,7 +56,10 @@ class GoogleMaps:
         return await self.request('GET', f'https://places.googleapis.com/v1/places/{place_id}', mask='id,displayName,location,regularOpeningHours,currentOpeningHours,businessStatus,googleMapsUri,attributions')
 
     async def geocode(self, address):
-        return await self.request('GET', 'https://maps.googleapis.com/maps/api/geocode/json', params={'address': address, 'key': self.settings.maps_key})
+        result = await self.request('GET', 'https://maps.googleapis.com/maps/api/geocode/json', params={'address': address, 'key': self.settings.maps_key})
+        if result.get('status') not in ('OK','ZERO_RESULTS'):
+            raise MapsUnavailable('Google Geocoding unavailable: '+str(result.get('status','UNKNOWN_ERROR')))
+        return result
 
     async def matrix(self, origins, destinations, mode='WALK', departure=None):
         if not origins or not destinations or len(origins) * len(destinations) > 100:
