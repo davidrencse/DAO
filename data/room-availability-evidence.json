@@ -1,0 +1,181 @@
+{
+  "status": "available",
+  "facility_id": "d7a745ea-794a-5fd0-a634-9b2e022c0de2",
+  "start": "2026-12-12T12:00:00-05:00",
+  "end": "2026-12-12T13:00:00-05:00",
+  "rooms": [
+    {
+      "id": "108310",
+      "name": "Floor 8 Individual Study Room 839 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108310"
+    },
+    {
+      "id": "238021",
+      "name": "Floor 8 Individual Study Room 842 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/238021"
+    },
+    {
+      "id": "108317",
+      "name": "Floor 8 Individual Study Room 846 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108317"
+    },
+    {
+      "id": "108319",
+      "name": "Floor 8 Individual Study Room 848 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108319"
+    },
+    {
+      "id": "213521",
+      "name": "Floor 8 Individual Study Room 849 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/213521"
+    },
+    {
+      "id": "213522",
+      "name": "Floor 8 Individual Study Room 850 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/213522"
+    },
+    {
+      "id": "108320",
+      "name": "Floor 8 Individual Study Room 851 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108320"
+    },
+    {
+      "id": "108321",
+      "name": "Floor 8 Individual Study Room 852 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108321"
+    },
+    {
+      "id": "108322",
+      "name": "Floor 8 Individual Study Room 853 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108322"
+    },
+    {
+      "id": "108323",
+      "name": "Floor 8 Individual Study Room 854 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108323"
+    },
+    {
+      "id": "108324",
+      "name": "Floor 8 Individual Study Room 855 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108324"
+    },
+    {
+      "id": "108325",
+      "name": "Floor 8 Individual Study Room 856 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108325"
+    },
+    {
+      "id": "213523",
+      "name": "Floor 9 Individual Study Room 937 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/213523"
+    },
+    {
+      "id": "109953",
+      "name": "Floor 9 Individual Study Room 938 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109953"
+    },
+    {
+      "id": "109955",
+      "name": "Floor 9 Individual Study Room 939 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109955"
+    },
+    {
+      "id": "108313",
+      "name": "Floor 9 Individual Study Room 941 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/108313"
+    },
+    {
+      "id": "109513",
+      "name": "Floor 9 Individual Study Room 943 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109513"
+    },
+    {
+      "id": "238024",
+      "name": "Floor 9 Individual Study Room 947 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/238024"
+    },
+    {
+      "id": "109514",
+      "name": "Floor 9 Individual Study Room 948 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109514"
+    },
+    {
+      "id": "109515",
+      "name": "Floor 9 Individual Study Room 949 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109515"
+    },
+    {
+      "id": "109516",
+      "name": "Floor 9 Individual Study Room 950 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109516"
+    },
+    {
+      "id": "109517",
+      "name": "Floor 9 Individual Study Room 951 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109517"
+    },
+    {
+      "id": "109519",
+      "name": "Floor 9 Individual Study Room 953 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109519"
+    },
+    {
+      "id": "109520",
+      "name": "Floor 9 Individual Study Room 954 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109520"
+    },
+    {
+      "id": "109522",
+      "name": "Floor 9 Individual Study Room 963 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109522"
+    },
+    {
+      "id": "109524",
+      "name": "Floor 9 Individual Study Room 966 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109524"
+    },
+    {
+      "id": "109525",
+      "name": "Floor 9 Individual Study Room 967 (Capacity 1)",
+      "capacity": 1,
+      "source_url": "https://nyu.libcal.com/space/109525"
+    }
+  ],
+  "checked_at": "2026-12-11T16:39:00.947928+00:00",
+  "source_url": "https://nyu.libcal.com/reserve/bobst-individual-study",
+  "policy": {
+    "minimum_attendees": 1,
+    "maximum_attendees": 1,
+    "max_duration_minutes": 180,
+    "booking_window_days": 14,
+    "verification": "public_policy; final eligibility and limits enforced by LibCal"
+  },
+  "reason": null,
+  "verification": "measured_public_availability; final eligibility checked at booking"
+}

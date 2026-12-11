@@ -2,11 +2,8 @@
 __pycache__/
 node_modules/
 .pytest_cache/
-data/*
-!data/.gitkeep
 .env
 *.egg-info/
 graphify-out/
 .playwright/
 web/.cache/
-web/public/data/
