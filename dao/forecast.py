@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import select
 
-from .db import Artifact, Record, now, stamp
+from .db import Artifact, Entity, Record, now, stamp
 
 FEATURES = ['hour_sin', 'hour_cos', 'weekday', 'exam_period', 'holiday', 'temperature_c', 'rain_mm', 'event_density', 'capacity']
 TARGETS = ['gym_occupancy', 'library_occupancy', 'study_room_demand', 'dining_wait', 'pedestrian_congestion', 'shuttle_delay', 'equipment_demand', 'resource_availability']
@@ -104,8 +104,9 @@ def train_boosted(session, facility_id, directory, minimum=200):
     import joblib
     ordered = sorted((r.payload for r in rows), key=lambda r:r['observed_at'])
     frame = pd.DataFrame(ordered)
-    dates = pd.to_datetime(frame.observed_at, utc=True).dt.tz_convert('America/New_York')
-    x = pd.DataFrame({'hour_sin':np.sin(2*np.pi*dates.dt.hour/24), 'hour_cos':np.cos(2*np.pi*dates.dt.hour/24), 'weekday':dates.dt.dayofweek})
+    facility = session.get(Entity, facility_id)
+    dates = pd.to_datetime(frame.observed_at, utc=True).dt.tz_convert(facility.timezone)
+    x = pd.DataFrame({'hour_sin':np.sin(2*np.pi*dates.dt.hour/24), 'hour_cos':np.cos(2*np.pi*dates.dt.hour/24), 'weekday':dates.dt.day_of_week})
     split = int(len(x)*.8)
     model = LGBMRegressor(n_estimators=100, max_depth=4, random_state=2026, verbosity=-1)
     model.fit(x.iloc[:split], frame.occupancy_fraction.iloc[:split])

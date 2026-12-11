@@ -334,9 +334,11 @@ async function main() {
       }
     }
     if (!match) { console.warn(`  unresolved footprint: ${entry.id}`); continue }
+    const siblings = method === 'bbl' ? all.filter((a) => a.bbl === match.bbl) : [match]
     registryGeometry[entry.id] = {
       bin: match.rec.i, bbl: match.bbl, heightM: Math.round(match.h * 10) / 10, groundM: Math.round(match.ground * 10) / 10,
       centroid: [Math.round(match.c[0] * 10) / 10, Math.round(match.c[1] * 10) / 10], year: match.rec.y, rings: match.rec.p, method, ...(src.note ? { note: src.note } : {}),
+      parts: siblings.map((a) => ({ bin: a.rec.i, heightM: Math.round(a.h * 10) / 10, rings: a.rec.p })),
     }
     console.log(`  ${entry.id.padEnd(16)} ${method.padEnd(18)} BIN ${match.rec.i} h=${match.h.toFixed(1)}m year=${match.rec.y}`)
   }

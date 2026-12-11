@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import re
 import time as monotonic
 from dataclasses import dataclass
@@ -217,6 +218,8 @@ class JsonLdEventsProvider:
 
     async def collect(self, fetcher):
         from .events import normalize_event
+        if not self.url:
+            raise SourceUnavailable('No approved event URL configured')
         soup = BeautifulSoup(await fetcher.get(self.url, html=True), 'html.parser')
         output = []
         def walk(node):
@@ -243,7 +246,7 @@ class JsonLdEventsProvider:
         return output
 
 
-PROVIDERS = [LibraryHoursProvider(), RecreationProvider(), LibraryEventsProvider(), JsonLdEventsProvider('nyu-engage', 'https://engage.nyu.edu/events'), JsonLdEventsProvider('luma-nyu', 'https://lu.ma/nyu')]
+PROVIDERS = [LibraryHoursProvider(), RecreationProvider(), LibraryEventsProvider(), JsonLdEventsProvider('nyu-engage', 'https://engage.nyu.edu/events'), JsonLdEventsProvider('luma-nyu', os.getenv('DAO_LUMA_URL', ''))]
 
 
 def upsert_records(session, source_id, incoming, university_id=NYU):
@@ -293,7 +296,8 @@ class Ingestion:
                         health = session.get(SourceState, provider.id) or SourceState(id=provider.id)
                         session.add(health)
                         health.last_attempt, health.state = stamp(), 'degraded'
-                        health.error = f'{type(error).__name__}: source unavailable or invalid; authoritative data unchanged'
+                        detail = str(error) if isinstance(error, SourceUnavailable) else f'upstream HTTP {error.response.status_code}' if isinstance(error, httpx.HTTPStatusError) else 'source unavailable or invalid'
+                        health.error = f'{type(error).__name__}: {detail}; authoritative data unchanged'[:300]
                     session.commit()
                     output.append({'source_id': provider.id, 'state': health.state, 'count': health.count, 'error': health.error})
             return output
