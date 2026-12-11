@@ -23,6 +23,7 @@ export default function SchedulePanel() {
   const [reason, setReason] = useState('')
   const [chat, setChat] = useState('')
   const [reply, setReply] = useState('')
+  const [todoistUrl, setTodoistUrl] = useState('')
   const original = useRef<{ data: ScheduleResult; index: number } | null>(null)
   const [proposal, setProposal] = useState<{ result: import('../data/types').ScheduleResult; changes: string[] } | null>(null)
   const timer = useRef<number | null>(null)
@@ -67,10 +68,14 @@ export default function SchedulePanel() {
     if (!schedule) return
     setSaving(true)
     try {
-      if (livePlan && !await choosePlan(schedule.data.date, schedule.data.id, alternative)) throw new Error('Backend could not save this plan.')
+      if (livePlan) {
+        const saved = await choosePlan(schedule.data.date, schedule.data.id, alternative)
+        setTodoistUrl(saved.todoist?.url ?? '')
+        setReply('Plan approved and sent to Todoist.')
+      }
       writeChosen(schedule.data.date, schedule.data.id, alternative)
       useStore.getState().set({ plan: { kind: 'plan', result: schedule, chosen: alternative } })
-    } catch (error) { setReply(String(error)) }
+    } catch (error) { setReply(String((error as { body?: { detail?: string } }).body?.detail ?? error)) }
     finally { setSaving(false) }
   }
 
@@ -175,6 +180,7 @@ export default function SchedulePanel() {
                       </span>
                     </span>
                   </button>
+                  {a.todoist_url && <a className="link-btn" href={a.todoist_url} target="_blank" rel="noreferrer">Open task in Todoist</a>}
                   {(leg || local) && (
                     <button className={`leg${dayRoute?.activeLeg === li ? ' is-on' : ''}`} disabled={li < 0} onClick={() => { const s = useStore.getState(); s.select(null); s.set({ level: 'campus', layers: { ...s.layers, routes: true }, dayRoute: { ...s.dayRoute!, activeLeg: s.dayRoute!.activeLeg === li ? null : li } }); s.fly({ kind: 'route' }) }}>
                       <span className="leg__line" />
@@ -192,6 +198,7 @@ export default function SchedulePanel() {
           </div>
           {schedule.data.differences?.length ? <div className="why"><strong>What changed</strong>{schedule.data.differences.map(d => <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.after && d.change !== 'removed' ? ` · ${t(d.after.start)}` : ''}</p>)}</div> : null}
           {reply && <p className="note" role="status">{reply}</p>}
+          {todoistUrl && <a className="link-btn" href={todoistUrl} target="_blank" rel="noreferrer">Open approved plan in Todoist</a>}
           <div className="sp__actions">
             {livePlan && live('planChat') && (
               <form className="ask" onSubmit={submitChat}>
@@ -202,7 +209,7 @@ export default function SchedulePanel() {
                 </div>
               </form>
             )}
-            <button className="btn btn--primary sp__use" disabled={saving || chosen === alternative || schedule.data.status !== 'feasible' || demo || !!schedule.data.simulation} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
+            <button className="btn btn--primary sp__use" disabled={saving || chosen === alternative || schedule.data.status !== 'feasible' || demo || !!schedule.data.simulation} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Approve & send plan ${String.fromCharCode(65 + alternative)} to Todoist`}</button>
             <div className="sp__row">
               <button className="btn" disabled={!acts.length} onClick={() => exportIcs(schedule.data.date, acts, registry)}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M8 2v8M5 7l3 3 3-3M2.5 11v2.5h11V11" /></svg>Export .ics

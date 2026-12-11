@@ -75,6 +75,8 @@ export type ScheduledActivity = {
   reservation_id: string | null
   forecast: Forecast | null
   room?: string
+  todoist_url?: string
+  task_id?: string
   estimated_minutes?: number
   late?: boolean
 }

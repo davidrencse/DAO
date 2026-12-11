@@ -106,6 +106,8 @@ async def todoist_project(token, project):
 def sync_todoist(session, student, items, project):
     active = set()
     for item in items:
+        if '[DAO_APPROVED_PLAN]' in (item.get('description') or ''):
+            continue
         external = item['id']
         ident = stable('todoist-task', f'{student.id}:{external}')
         if ident in active:
@@ -133,6 +135,7 @@ def sync_todoist(session, student, items, project):
 class PlanChoice(Strict):
     schedule_id: str
     alternative_index: int = Field(ge=0, le=4)
+    publish_todoist: bool = False
 
 
 def plan_inputs_revision(session, student, day, task_ids, facility_ids):
@@ -198,3 +201,28 @@ def export_calendar(plan):
         event.add('dtend',datetime.fromisoformat(item['end']))
         cal.add_component(event)
     return cal.to_ical()
+
+
+async def publish_approved_plan(session, plan, settings):
+    if not settings.todoist_token or not settings.todoist_project:
+        raise HTTPException(503, 'Todoist server connection is not configured.')
+    ident = stable('todoist-plan', f'{plan["schedule_id"]}:{plan["alternative_index"]}')
+    existing = session.get(Artifact, ident)
+    if existing:
+        return existing.payload
+    schedule = plan['schedule']
+    activities = schedule['alternatives'][plan['alternative_index']]['activities']
+    lines = ['[DAO_APPROVED_PLAN]', f'Approved Plan {chr(65 + plan["alternative_index"])} for {schedule["date"]}', 'Times include the New York UTC offset.', '']
+    for item in activities:
+        lines.append(f'{item["start"]} to {item["end"]}: {item["title"]}')
+        if item.get('todoist_url'):
+            lines.append(item['todoist_url'])
+    lines.extend(['', 'DAO schedule: ' + plan['schedule_id']])
+    async with httpx.AsyncClient(timeout=20, headers={'Authorization': 'Bearer '+settings.todoist_token}) as client:
+        response = await client.post('https://api.todoist.com/api/v1/tasks', headers={'X-Request-Id':ident}, json={'project_id':settings.todoist_project, 'content':f'DAO plan for {schedule["date"]} (Plan {chr(65+plan["alternative_index"])})', 'description':'\n'.join(lines)})
+        response.raise_for_status()
+        item = response.json()
+    result = {'status':'published','url':item.get('url') or 'https://app.todoist.com/app/task/'+str(item['id'])}
+    session.add(Artifact(id=ident, kind='todoist_plan_reference', state='ready', payload=result))
+    session.commit()
+    return result
