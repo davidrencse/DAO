@@ -15,6 +15,7 @@ class Settings:
     maps_unit_cost: float = .05
     adaption_key: str = ''
     deepseek_key: str = ''
+    deepseek_model: str = 'deepseek-flash'
     external_training_enabled: bool = False
     libcal_token: str = ''
     libcal_api_base: str = 'https://nyu.libcal.com/api/1.1'
@@ -32,6 +33,7 @@ class Settings:
             maps_unit_cost=float(os.getenv('DAO_MAPS_UNIT_COST_USD', '.05')),
             adaption_key=os.getenv('ADAPTION_API_KEY', ''),
             deepseek_key=os.getenv('DEEPSEEK_API_KEY', ''),
+            deepseek_model=os.getenv('DAO_DEEPSEEK_MODEL', cls.deepseek_model),
             external_training_enabled=os.getenv('DAO_EXTERNAL_TRAINING_ENABLED', '').lower() == 'true',
             libcal_token=os.getenv('DAO_LIBCAL_TOKEN', ''),
             libcal_api_base=os.getenv('DAO_LIBCAL_API_BASE', cls.libcal_api_base),

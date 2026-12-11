@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import re
 from datetime import date, datetime, timedelta
@@ -11,7 +13,7 @@ from sqlalchemy import select
 from .catalog import resolve
 from .db import Artifact, Commitment, Entity, now
 from .events import discover
-from .intent import completion_json
+from .intent import CompletionUnavailable, completion_json
 from .optimizer import optimize, schedule_diff
 from .schemas import ActivityRequest, DayRequest, Preferences, Strict
 from .temporal import expand_meeting, hours_for_day
@@ -135,7 +137,11 @@ class DayPlanner:
             result = local_intent(message,context)
             return result, {'provider':'deterministic_fallback','external_data_sent':False,'reason':'External processing not authorized or model credentials unavailable'}
         specification = {**context,'message':message,'output_schema':PlanningIntent.model_json_schema()}
-        data = await completion_json(SYSTEM,json.dumps(specification),self.settings.deepseek_key,self.settings.deepseek_model,self.transport)
+        try:
+            data = await completion_json(SYSTEM,json.dumps(specification),self.settings.deepseek_key,self.settings.deepseek_model,self.transport)
+        except CompletionUnavailable as error:
+            fallback = local_intent(message,context)
+            return fallback, {'provider':'deterministic_fallback','external_data_sent':True,'reason':str(error)}
         return PlanningIntent.model_validate(data), {'provider':'deepseek','model':self.settings.deepseek_model,'external_data_sent':True,'shared_data':'Request text, recent conversation, flexible goals, public campus information, preferences, and busy intervals; no student ID, token, or course names'}
 
 
