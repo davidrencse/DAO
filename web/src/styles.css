@@ -246,7 +246,10 @@ a { color: inherit; }
   .datastatus { display: none; }
 }
 
-.planner-launch { position: absolute; z-index: 2; left: 16px; top: 62px; background: var(--surface); }
+.planner-launch { position: absolute; z-index: 2; left: 16px; top: 62px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 32px); }
+.planner-launch .seg, .planner-launch__notice { background: var(--surface); }
+.planner-launch__notice { padding: 4px 8px; }
+.timeline .is-replanned .act { box-shadow: inset 2px 0 var(--accent, currentColor); }
 .app:has(.planner-launch) .panel--schedule { top: 98px; }
 .planner-dialog { width: min(560px, calc(100% - 32px)); max-height: min(80vh, 750px); background: var(--surface); color: inherit; border: 1px solid var(--rule); border-radius: 4px; padding: 20px; box-shadow: var(--shadow); }
 .planner-dialog::backdrop { background: #05070bcc; }

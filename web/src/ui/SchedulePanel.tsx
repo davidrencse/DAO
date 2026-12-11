@@ -64,6 +64,11 @@ export default function SchedulePanel() {
             ))}
             <button className={`seg seg--play${playing ? ' is-on' : ''}`} onClick={play} disabled={!dayRoute?.legs.length}>{playing ? 'Stop' : 'Play day'}</button>
           </div>
+          {schedule.data.quick_plan && <div className="why" role="status">
+            <strong>{schedule.data.quick_plan.todoist.status === 'refreshed' ? `Todoist refreshed · ${schedule.data.quick_plan.todoist.imported} open` : schedule.data.quick_plan.todoist.status === 'cached' ? 'Todoist unavailable · using last sync' : 'Using DAO tasks · Todoist not connected'}</strong>
+            <p>{schedule.data.quick_plan.selected} tasks considered{schedule.data.quick_plan.remaining > 0 ? ` · ${schedule.data.quick_plan.remaining} left in the inbox` : ''}</p>
+          </div>}
+          {schedule.data.simulation && <div className="why" role="status"><strong>Simulation · {schedule.data.simulation.facility}</strong><p>Closed {t(schedule.data.simulation.start)}–{t(schedule.data.simulation.end)}. Your saved plan is unchanged.</p></div>}
           <ol className="timeline">
             {acts.map((a) => {
               const b = registry.byFacilityId.get(a.facility_id)
@@ -72,8 +77,9 @@ export default function SchedulePanel() {
               const isPast = Date.parse(a.end) <= nowMs
               const isNow = Date.parse(a.start) <= nowMs && !isPast
               const occ = a.forecast?.mean
+              const changed = alternative === 0 && schedule.data.differences?.some(d => d.activity_id === a.id)
               return (
-                <li key={a.id} className={`${isPast ? 'is-past' : ''}${isNow ? ' is-now' : ''}${active === a.id || (b && selectedId === b.id) ? ' is-active' : ''}`}>
+                <li key={a.id} className={`${isPast ? 'is-past' : ''}${isNow ? ' is-now' : ''}${active === a.id || (b && selectedId === b.id) ? ' is-active' : ''}${changed ? ' is-replanned' : ''}`}>
                   <button className="act" onClick={() => { const s = useStore.getState(); s.set({ activeActivity: a.id }); if (b) s.select(b.id) }}>
                     <span className="act__time mono">{t(a.start)}<br /><span className="muted">{t(a.end)}</span></span>
                     <span className={`act__bar kind-${a.kind}`} />
@@ -83,6 +89,8 @@ export default function SchedulePanel() {
                         <span className="mono">{KIND[a.kind] ?? a.kind}</span>
                         <span>{b?.short ?? 'Unknown location'}</span>
                         {a.fixed ? <span className="mono muted">fixed</span> : <span className="mono violet">suggested</span>}
+                        {changed && <span className="mono violet">Changed</span>}
+                        {a.estimated_minutes != null && <span className="mono">{a.estimated_minutes} min assumed</span>}
                         {a.late && <span className="mono">Past due</span>}
                         {occ != null && a.forecast?.unit === 'fraction' && <span className="mono">{Math.round(occ * 100)}% {a.forecast.status === 'simulated' && <i className="muted">sim</i>}</span>}
                       </span>
@@ -100,7 +108,11 @@ export default function SchedulePanel() {
             })}
           </ol>
           {schedule.data.status !== 'feasible' && <div className="why" role="status"><strong>No plan available</strong>{schedule.data.explanations.map((e, i) => <p key={i}>{e.detail ?? e.code.replaceAll('_', ' ')}</p>)}<p>Open Day planner to review your commitments.</p></div>}
-          {alternative === 0 && !!schedule.data.differences?.length && <div className="why"><strong>Changes from saved plan</strong>{schedule.data.differences.map(d => <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.change === 'moved' && d.before && d.after ? ` · ${t(d.before.start)} → ${t(d.after.start)}` : ''}</p>)}</div>}
+          {alternative === 0 && !!schedule.data.differences?.length && <div className="why"><strong>{schedule.data.simulation ? 'What changed' : 'Changes from saved plan'}</strong>{schedule.data.differences.map(d => {
+            const to = d.after && registry.byFacilityId.get(d.after.facility_id)?.short
+            return <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.change === 'moved' && d.after ? ` to ${t(d.after.start)}${to ? ` at ${to}` : ''}` : ''}</p>
+          })}</div>}
+          {schedule.data.simulation && alt && <p className="why">{acts.filter(a => a.fixed).length} fixed stops preserved.</p>}
           {alt?.explanation && (
             <div className="why">
               <span className="mono">Why this plan</span>

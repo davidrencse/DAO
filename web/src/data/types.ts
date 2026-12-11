@@ -75,6 +75,7 @@ export type ScheduledActivity = {
   room?: string
   task_id?: string
   late?: boolean
+  estimated_minutes?: number
 }
 
 export type TravelLeg = {
@@ -105,6 +106,8 @@ export type ScheduleResult = {
   alternatives: ScheduleAlternative[]
   explanations: { code: string; detail?: string; activity_id?: string }[]
   differences?: { activity_id: string; change: string; before?: ScheduledActivity; after?: ScheduledActivity }[]
+  quick_plan?: { todoist: { status: 'refreshed' | 'cached' | 'not_connected'; imported?: number }; selected: number; remaining: number }
+  simulation?: { facility: string; start: string; end: string; target: string }
 }
 
 export type CampusEvent = {

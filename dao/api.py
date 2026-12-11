@@ -31,7 +31,7 @@ from .maps import GoogleMaps, MapsUnavailable
 from .optimizer import optimize, schedule_diff
 from .planning import DayPlanner, PlanMessage, plan_day
 from .reservations import LibCal, confirm, prepare
-from .schemas import ClassImport, ConfirmReservation, DayRequest, FeedbackIn, Interval, ObservationIn, Preferences, PrepareReservation, ReplanRequest, Strict, TravelRequest
+from .schemas import ActivityRequest, ClassImport, ConfirmReservation, DayRequest, FeedbackIn, Interval, ObservationIn, Preferences, PrepareReservation, QuickPlanRequest, ReplanRequest, SimulateClosureRequest, Strict, TravelRequest
 from .temporal import expand_meeting, hours_for_day, is_open
 
 
@@ -422,16 +422,19 @@ def create_app(settings=None):
         session.commit()
         return task_json(row)
 
-    @app.post(prefix+'/students/{student_id}/tasks/import/todoist',dependencies=public)
-    async def import_todoist(student_id:str,session:DB,x_student_token:str|None=Header(default=None)):
-        student=get_student(student_id,session,x_student_token)
+    async def refresh_todoist(session, student):
         if not settings.todoist_token or not settings.todoist_project or settings.todoist_student!=student.id:
             raise HTTPException(404,'Todoist is not connected for this student')
         try:
             items=await todoist_project(settings.todoist_token,settings.todoist_project)
             return sync_todoist(session,student,items,settings.todoist_project)
         except (httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError):
+            session.rollback()
             raise HTTPException(502,'Todoist refresh failed; existing tasks were retained')
+
+    @app.post(prefix+'/students/{student_id}/tasks/import/todoist',dependencies=public)
+    async def import_todoist(student_id:str,session:DB,x_student_token:str|None=Header(default=None)):
+        return await refresh_todoist(session,get_student(student_id,session,x_student_token))
 
     @app.get(prefix+'/students/{student_id}/event-recommendations',dependencies=public)
     async def event_recommendations(student_id:str,day:date,session:DB,x_student_token:str|None=Header(default=None)):
@@ -452,6 +455,46 @@ def create_app(settings=None):
     @app.post(prefix+'/students/{student_id}/schedules/day',dependencies=public)
     async def day_schedule(student_id:str,body:DayRequest,session:DB,x_student_token:str|None=Header(default=None)):
         return await optimize(session,get_student(student_id,session,x_student_token),body,maps)
+
+    @app.post(prefix+'/students/{student_id}/schedules/quick-plan',dependencies=public)
+    async def quick_plan(student_id:str,body:QuickPlanRequest,session:DB,x_student_token:str|None=Header(default=None)):
+        student=get_student(student_id,session,x_student_token)
+        try:
+            sync=await refresh_todoist(session,student)
+            todoist={'status':'refreshed',**sync}
+        except HTTPException as error:
+            if error.status_code not in (404,502):
+                raise
+            todoist={'status':'not_connected' if error.status_code==404 else 'cached'}
+        rows=session.scalars(select(Task).where(Task.student_id==student.id)).all()
+        tasks=[r for r in rows if r.payload['status']=='open' and r.payload.get('available',True)]
+        tasks.sort(key=lambda r:(r.payload.get('due_on') or r.payload.get('due_at') or '9999',-r.payload['priority'],r.id))
+        chosen=tasks[:4]
+        goals=body.activities or [ActivityRequest(id='quick-workout',title='Workout',kind='gym',duration_minutes=45)]
+        zone=session.get(Entity,student.university_id).timezone
+        day=DayRequest(date=body.date,timezone=zone,activities=goals,task_ids=[r.id for r in chosen],default_task_minutes=45,allow_estimated_travel=True,allow_simulated_forecasts=False,use_default_activities=False,alternatives=2)
+        result=await optimize(session,student,day,maps)
+        return {**result,'date':str(body.date),'quick_plan':{'todoist':todoist,'selected':len(chosen),'remaining':len(tasks)-len(chosen)}}
+
+    @app.post(prefix+'/students/{student_id}/schedules/simulate-closure',dependencies=public)
+    async def simulate_closure(student_id:str,body:SimulateClosureRequest,session:DB,x_student_token:str|None=Header(default=None)):
+        student=get_student(student_id,session,x_student_token)
+        old=schedule_for(session,student,body.date,body.schedule_id,body.alternative_index)
+        if not old.get('request'):
+            raise ValueError('Generate a new plan before simulating a closure')
+        previous=old['alternatives'][body.alternative_index]
+        current=now()
+        flexible=[a for a in previous['activities'] if not a['fixed'] and datetime.fromisoformat(a['start'])>current]
+        target=next((a for a in flexible if a.get('task_id')),flexible[0] if flexible else None)
+        if not target:
+            raise ValueError('The plan needs a future flexible block to simulate a closure')
+        facility=get_facility(session,target['facility_id'])
+        start=datetime.fromisoformat(target['start'])
+        end=datetime.fromisoformat(target['end'])+timedelta(minutes=15)
+        request=DayRequest.model_validate(old['request']).model_copy(update={'alternatives':1})
+        result=await optimize(session,student,request,maps,previous,closure=(facility.id,start,end))
+        differences=schedule_diff(previous,result['alternatives'][0]) if result['alternatives'] else []
+        return {**result,'date':str(body.date),'simulation':{'facility':facility.name,'start':start.isoformat(),'end':end.isoformat(),'target':target['title']},'differences':differences}
 
     @app.post(prefix+'/students/{student_id}/schedules/replan',dependencies=public)
     async def replan(student_id:str,body:ReplanRequest,session:DB,x_student_token:str|None=Header(default=None)):
