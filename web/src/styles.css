@@ -803,3 +803,20 @@ body { font-size: 13px; }
 .start-from header .link-btn { margin-left: auto; }
 .anchor > .home-pin { position: absolute; transform: translate(-50%, calc(-100% - 6px)); display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: #fafafa; color: #09090b; font-size: 12px; font-weight: 600; white-space: nowrap; box-shadow: 0 8px 20px -8px rgba(0,0,0,0.9); pointer-events: none; }
 .home-pin span { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 999px; background: #09090b; color: #fafafa; }
+
+.sp__actions { display: flex; flex-direction: column; gap: 10px; padding: 4px 14px 12px; }
+.ask label { display: block; font-size: 12px; color: #8a8a8f; margin-bottom: 6px; }
+.ask__field { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 4px 0 12px; border-radius: 10px; background: #0a0a0a; border: 1px solid #262628; transition: border-color 150ms, box-shadow 150ms; }
+.ask__field:focus-within { border-color: #52525b; box-shadow: 0 0 0 3px rgba(250,250,250,0.06); }
+.ask__field input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: #f4f4f5; font: inherit; font-size: 13px; }
+.ask__field input::placeholder { color: #5f5f64; }
+.ask__field input:focus-visible { outline: none; }
+.ask__field button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #fafafa; color: #09090b; transition: background 150ms, opacity 150ms; }
+.ask__field button:disabled { background: #232325; color: #5f5f64; }
+.sp__use { width: 100%; height: 40px; border-radius: 10px; }
+.sp__row { display: flex; gap: 6px; flex-wrap: wrap; }
+.sp__row .btn { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 9px; white-space: nowrap; }
+.sp__foot { display: none; }
+.replan { padding: 2px 14px 14px; }
+.replan select { height: 36px; border-radius: 9px; border-color: #262628; background: #0a0a0a; }
+.replan .btn { height: 36px; border-radius: 9px; }
