@@ -127,6 +127,7 @@ class DayRequest(Strict):
     travel_mode: Literal['WALK', 'TRANSIT'] = 'WALK'
     allow_estimated_travel: bool = False
     allow_simulated_forecasts: bool = True
+    use_default_activities: bool = True
     origin_facility_id: str | None = None
 
     @model_validator(mode='after')

@@ -28,6 +28,7 @@ from .intent import interpret_schedule
 from .learning import PreferenceTrainer, apply_feedback, evaluate_preferences, training_examples
 from .maps import GoogleMaps, MapsUnavailable
 from .optimizer import optimize, schedule_diff
+from .planning import DayPlanner, PlanMessage, plan_day
 from .reservations import LibCal, confirm, prepare
 from .schemas import ClassImport, ConfirmReservation, DayRequest, FeedbackIn, Interval, ObservationIn, Preferences, PrepareReservation, ReplanRequest, Strict, TravelRequest
 from .temporal import expand_meeting, hours_for_day, is_open
@@ -100,6 +101,7 @@ def create_app(settings=None):
     maps=GoogleMaps(settings,sessions)
     rooms=LibCal(settings)
     trainer=PreferenceTrainer(settings,sessions)
+    planner=DayPlanner(settings)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -126,6 +128,7 @@ def create_app(settings=None):
     app.state.maps=maps
     app.state.rooms=rooms
     app.state.trainer=trainer
+    app.state.planner=planner
 
     def session_dependency():
         with sessions() as session:
@@ -377,7 +380,7 @@ def create_app(settings=None):
         get_student(student_id,session,x_student_token)
         if not body.authorize_external_processing:
             raise ValueError('Explicit authorization required to send this text to DeepSeek')
-        return await interpret_schedule(body.content,settings.deepseek_key)
+        return await interpret_schedule(body.content,settings.deepseek_key,settings.deepseek_model)
 
     @app.get(prefix+'/students/{student_id}/classes',dependencies=public)
     def classes(student_id:str,session:DB,day:date|None=None,x_student_token:str|None=Header(default=None)):
@@ -388,6 +391,18 @@ def create_app(settings=None):
     @app.get(prefix+'/students/{student_id}/event-recommendations',dependencies=public)
     async def event_recommendations(student_id:str,day:date,session:DB,x_student_token:str|None=Header(default=None)):
         return await recommendations(session,get_student(student_id,session,x_student_token),day,maps)
+
+    @app.post(prefix+'/students/{student_id}/assistant/plan',dependencies=public)
+    async def assistant_plan(student_id:str,body:PlanMessage,session:DB,x_student_token:str|None=Header(default=None)):
+        return await plan_day(session,get_student(student_id,session,x_student_token),body,app.state.planner,maps)
+
+    @app.get(prefix+'/students/{student_id}/assistant/plans/{plan_id}',dependencies=public)
+    def assistant_plan_status(student_id:str,plan_id:str,session:DB,x_student_token:str|None=Header(default=None)):
+        student=get_student(student_id,session,x_student_token)
+        row=session.get(Artifact,plan_id)
+        if not row or row.kind!='day_planning' or row.payload['student_id']!=student.id:
+            raise HTTPException(404,'Plan not found')
+        return row.payload
 
     @app.post(prefix+'/students/{student_id}/schedules/day',dependencies=public)
     async def day_schedule(student_id:str,body:DayRequest,session:DB,x_student_token:str|None=Header(default=None)):

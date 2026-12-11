@@ -52,7 +52,7 @@ async def optimize(session, student, request, travel, previous=None):
     if any(f['facility_id'] not in facilities for f in fixed):
         return infeasible([{'code':'unknown_fixed_facility'}], 'unknown')
     activities = list(request.activities)
-    if not activities:
+    if not activities and request.use_default_activities:
         libraries = [e.id for e in facilities.values() if e.kind=='library']
         gyms = [e.id for e in facilities.values() if e.kind=='gym']
         activities = [ActivityRequest(id='study',title='Focused study',kind='study',duration_minutes=prefs.study_minutes,facility_ids=prefs.preferred_study_locations or libraries,priority=10), ActivityRequest(id='workout',title='Workout',kind='gym',duration_minutes=60,facility_ids=prefs.preferred_gym_locations or gyms)]
@@ -75,7 +75,7 @@ async def optimize(session, student, request, travel, previous=None):
         targets = activity.facility_ids
         if not targets:
             kinds = {'study':'library','gym':'gym','meal':'dining','lab':'laboratory'}
-            targets = [e.id for e in facilities.values() if e.kind==kinds.get(activity.kind)]
+            targets = [e.id for e in facilities.values() if e.kind in ('library','gym','dining') ] if activity.kind=='break' else [e.id for e in facilities.values() if e.kind==kinds.get(activity.kind)]
         event = events.get(activity.event_id) if activity.event_id else None
         if activity.kind=='event':
             if not event or event['status']=='cancelled' or event['information_status']=='stale':
@@ -138,6 +138,11 @@ async def optimize(session, student, request, travel, previous=None):
             continue
         nodes.append({'item':activity.model_dump(mode='json'),'duration':activity.duration_minutes,'options':options,'required':activity.required,'fixed':False})
     if not nodes:
+        if not activities and not request.use_default_activities:
+            result={'id':str(uuid4()),'student_id':student.id,'date':str(request.date),'status':'feasible','alternatives':[{'activities':[],'travel':[],'objective_score':0,'solver_status':'NO_ACTIVITIES_REQUESTED','explanation':{'omitted_activities':[]}}],'explanations':[]}
+            session.add(Artifact(id=result['id'],kind='schedule',state='ready',payload=result))
+            session.commit()
+            return result
         return infeasible(unavailable or [{'code':'no_activities_available'}], 'unknown')
     location_ids = sorted({option[1] for node in nodes for option in node['options']} | ({request.origin_facility_id} if request.origin_facility_id else set()))
     if any(location not in facilities for location in location_ids):
