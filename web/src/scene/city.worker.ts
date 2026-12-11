@@ -69,8 +69,11 @@ self.onmessage = async (e: MessageEvent<Req>) => {
   const { key, url, registryBins, lod } = e.data
   const reg = new Set(registryBins)
   const { b, s = [] }: { b: Rec[]; s?: Street[] } = await (await fetch(url)).json()
-  const streets = ribbons(s.filter((x) => x[0] !== 3 && !x[3]), 0.06, 0)
-  const bridges = ribbons(s.filter((x) => x[0] === 3 || x[3]), 0.3, 1.8)
+  // Low-detail overview tiles only contain skyline buildings. Road ribbons
+  // and facade edge lines are invisible at NYC-wide scale but expensive to
+  // generate and upload while panning.
+  const streets = lod ? ribbons(s.filter((x) => x[0] !== 3 && !x[3]), 0.06, 0) : { position: new Float32Array(0), index: new Uint32Array(0) }
+  const bridges = lod ? ribbons(s.filter((x) => x[0] === 3 || x[3]), 0.3, 1.8) : { position: new Float32Array(0), index: new Uint32Array(0) }
   let vCount = 0, iCount = 0
   for (const rec of b) for (const poly of rec.p) {
     let ringVerts = 0
@@ -129,12 +132,12 @@ self.onmessage = async (e: MessageEvent<Req>) => {
           if (sign < 0) { out.set([base, base + 1, base + 2, base, base + 2, base + 3], w) }
           else { out.set([base, base + 2, base + 1, base, base + 3, base + 2], w) }
           w += 6
-          {
+          if (lod) {
             const pi = (i + n - 1) % n
             const px = ring[pi * 2] / 10, pz = ring[pi * 2 + 1] / 10
             const d0x = ax - px, d0z = az - pz, l0 = Math.hypot(d0x, d0z) || 1
             const turn = Math.abs((d0x * dz - d0z * dx) / (l0 * len))
-            const [r, g, bb] = isNyu ? [0.55, 0.76, 1] : [0.78, 0.8, 0.84]
+            const [r, g, bb] = isNyu ? [1, 1, 1] : [0.62, 0.64, 0.68]
             edgePos.push(ax, h, az, bx, h, bz)
             edgeCol.push(r, g, bb, r, g, bb)
             if (turn > 0.35) { edgePos.push(ax, 0, az, ax, h, az); edgeCol.push(r * 0.35, g * 0.35, bb * 0.35, r, g, bb) }
@@ -175,16 +178,16 @@ self.onmessage = async (e: MessageEvent<Req>) => {
 
   const msg: TileBuffers = {
     key,
-    position: position.subarray(0, v * 3),
-    normal: normal.subarray(0, v * 3),
-    facade: facade.subarray(0, v * 3),
-    bid: bid.subarray(0, v),
-    index: index.subarray(0, ii),
-    nyuIndex: nyuIndex.subarray(0, ni),
+    position: position.length === v * 3 ? position : position.slice(0, v * 3),
+    normal: normal.length === v * 3 ? normal : normal.slice(0, v * 3),
+    facade: facade.length === v * 3 ? facade : facade.slice(0, v * 3),
+    bid: bid.length === v ? bid : bid.slice(0, v),
+    index: index.length === ii ? index : index.slice(0, ii),
+    nyuIndex: nyuIndex.length === ni ? nyuIndex : nyuIndex.slice(0, ni),
     edges: new Float32Array(edgePos),
     edgeColors: new Float32Array(edgeCol),
     edgeEnds,
     ends, heights, bins, years, centers, lod, streets, bridges,
   }
-  ;(self as unknown as Worker).postMessage(msg, [position.buffer, normal.buffer, facade.buffer, bid.buffer, index.buffer, nyuIndex.buffer, msg.edges.buffer, msg.edgeColors.buffer, edgeEnds.buffer, ends.buffer, heights.buffer, bins.buffer, years.buffer, centers.buffer, streets.position.buffer, streets.index.buffer, bridges.position.buffer, bridges.index.buffer])
+  ;(self as unknown as Worker).postMessage(msg, [msg.position.buffer, msg.normal.buffer, msg.facade.buffer, msg.bid.buffer, msg.index.buffer, msg.nyuIndex.buffer, msg.edges.buffer, msg.edgeColors.buffer, edgeEnds.buffer, ends.buffer, heights.buffer, bins.buffer, years.buffer, centers.buffer, streets.position.buffer, streets.index.buffer, bridges.position.buffer, bridges.index.buffer])
 }

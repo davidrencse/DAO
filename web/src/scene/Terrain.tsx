@@ -110,7 +110,12 @@ export default function Terrain() {
     }
   }, [land, streets])
 
-  useEffect(() => () => { if (geos) Object.values(geos).forEach((g) => g instanceof THREE.BufferGeometry && g.dispose()) }, [geos])
+  useEffect(() => () => {
+    if (!geos) return
+    geos.land.dispose()
+    geos.parks.dispose()
+    geos.structures.lines.dispose()
+  }, [geos])
 
   const legsMesh = useMemo(() => {
     if (!geos) return null
@@ -120,6 +125,13 @@ export default function Terrain() {
     m.receiveShadow = true
     return m
   }, [geos])
+
+  useEffect(() => () => {
+    if (!legsMesh) return
+    legsMesh.dispose()
+    legsMesh.geometry.dispose()
+    ;(legsMesh.material as THREE.Material).dispose()
+  }, [legsMesh])
 
   if (!meta) return null
   const { rect } = meta

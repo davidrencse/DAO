@@ -34,7 +34,7 @@ function makeMaterials(typology: HeroLayout['typology']) {
   const m = {
     frame: new THREE.MeshStandardMaterial({ color: dark ? '#5d6470' : '#6b717c', roughness: 0.5, metalness: dark ? 0.4 : 0.05 }),
     infill: new THREE.MeshStandardMaterial({ color: typology === 'midcentury' ? '#8f96a3' : '#4b505a', roughness: 0.8 }),
-    glass: new THREE.MeshStandardMaterial({ color: '#1b2c4a', roughness: 0.15, metalness: 0.3, emissive: '#2a5fc4', emissiveIntensity: 0.25 }),
+    glass: new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.12, metalness: 0.4, emissive: '#c9ccd2', emissiveIntensity: 0.06 }),
     wall: new THREE.MeshStandardMaterial({ color: '#3d424b', roughness: 0.9 }),
     trim: new THREE.MeshStandardMaterial({ color: '#a9b4c6', roughness: 0.6 }),
     slab: new THREE.MeshStandardMaterial({ color: '#8a93a3', roughness: 0.85 }),
@@ -92,7 +92,7 @@ export default function HeroBuilding({ building }: { building: Building }) {
         const slab = new THREE.Mesh(slabGeometry(part.rings, 0.35), mats.slab)
         slab.position.y = f.y0
         group.add(slab)
-        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry, 30), new THREE.LineBasicMaterial({ color: '#9cc1ff', transparent: true, opacity: 0.8 }))
+        const outline = new THREE.LineSegments(new THREE.EdgesGeometry(slab.geometry, 30), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }))
         outline.position.y = f.y0
         group.add(outline)
         if (i === part.floors.length - 1) {
@@ -109,14 +109,21 @@ export default function HeroBuilding({ building }: { building: Building }) {
   useEffect(() => {
     floorsRef.current = floors
     return () => floors.forEach((f) => {
-      f.group.traverse((o) => { if ((o instanceof THREE.Mesh || o instanceof THREE.LineSegments) && o.geometry !== BOX) o.geometry.dispose() })
+      f.group.traverse((o) => {
+        if ((o instanceof THREE.Mesh || o instanceof THREE.LineSegments) && o.geometry !== BOX) o.geometry.dispose()
+        if (o instanceof THREE.InstancedMesh) o.dispose()
+        if (o instanceof THREE.LineSegments) {
+          const materials = Array.isArray(o.material) ? o.material : [o.material]
+          materials.forEach((m) => m.dispose())
+        }
+      })
       Object.values(f.mats).forEach((m) => m.dispose())
     })
   }, [floors])
 
   useEffect(() => {
     floors.forEach((f) => {
-      f.mats.glass.emissiveIntensity = dusk ? 0.5 : 0.25
+      f.mats.glass.emissiveIntensity = dusk ? 0.2 : 0.06
     })
   }, [floors, dusk])
 
@@ -138,7 +145,7 @@ export default function HeroBuilding({ building }: { building: Building }) {
         m.opacity = f.opacity * (name === 'slab' ? 1 : f.facadeOp) * (name === 'glass' && inside && i === floor ? 0.25 : 1)
         m.depthWrite = m.opacity > 0.9
       }
-      f.mats.slab.emissive.set(hovered ? '#3d8bff' : '#000000')
+      f.mats.slab.emissive.set(hovered ? '#ffffff' : '#000000')
       f.mats.slab.emissiveIntensity = hovered ? 0.18 : 0
       f.group.visible = f.opacity > 0.02
     })
@@ -207,7 +214,7 @@ function Interior({ layout, interior, floor, exploded, inside, room, highlight }
             const c = frameToWorld(layout.frame, (z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2)
             const active = z.label === highlightLabel || z.label === room
             const isCore = z.kind === 'core'
-            const color = active ? '#3d8bff' : isCore ? '#2a2d33' : z.kind === 'service' ? '#5b6270' : '#8e97a6'
+            const color = active ? '#f4f5f7' : isCore ? '#2a2c30' : z.kind === 'service' ? '#5c5f66' : '#8c9097'
             return (
               <group key={k} position={[c.x, 0, c.y]} rotation-y={yaw}>
                 <mesh position-y={(isCore ? 2.6 : wallH) / 2} castShadow receiveShadow
@@ -236,10 +243,10 @@ function RouteLine3D({ layout, path, exploded }: { layout: HeroLayout; path: { u
   pts.unshift(new THREE.Vector3(outside.x, 0.6, outside.y))
   return (
     <group>
-      <Line points={pts} color="#3d8bff" lineWidth={5} />
+      <Line points={pts} color="#ffffff" lineWidth={5} />
       <mesh position={pts[pts.length - 1]}>
         <sphereGeometry args={[0.6, 16, 16]} />
-        <meshBasicMaterial color="#9cc1ff" />
+        <meshBasicMaterial color="#ffffff" />
       </mesh>
     </group>
   )

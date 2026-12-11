@@ -1,5 +1,6 @@
 import type { CampusEvent, Forecast, ScheduleResult, Sourced } from './types'
 import { fixtureEvents, fixtureForecast } from './fixtures'
+import { localClasses, localImport, localPlan } from './local'
 
 const ROOT = (import.meta.env.VITE_DAO_API as string | undefined) ?? ''
 const V1 = ROOT + '/api/v1'
@@ -99,18 +100,17 @@ export type PlanState =
   | { kind: 'error'; detail: string }
 
 export async function getPersonalPlan(date: string): Promise<PlanState> {
-  if (!live('schedule')) return { kind: 'offline', detail: state?.reachable ? 'This DAO server does not expose the day planner.' : 'Start the DAO server (./run.sh) to save classes and build plans.' }
+  if (!live('schedule')) return { kind: 'empty', detail: '' }
   try {
     const session = await studentSession()
-    if (!session) return { kind: 'offline', detail: 'Could not open a student session.' }
+    if (!session) return { kind: 'empty', detail: '' }
     if (live('dailyPlans')) {
       const chosen = await call<{ schedule: ScheduleResult; alternative_index: number } | null>('GET', `/students/${session.id}/daily-plans/${date}`, undefined, session).catch(() => null)
       if (chosen?.schedule) return { kind: 'plan', result: { data: chosen.schedule, status: 'predicted', source: 'DAO planner' }, chosen: chosen.alternative_index }
     }
     return { kind: 'empty', detail: '' }
   } catch (e) {
-    const body = e instanceof ApiError ? e.body : null
-    return { kind: 'error', detail: (body as { detail?: string } | null)?.detail ?? String(e) }
+    return { kind: 'empty', detail: '' }
   }
 }
 
@@ -122,11 +122,33 @@ export async function choosePlan(date: string, scheduleId: string, index: number
   return true
 }
 
-export async function getEvents(date: string, ids: Record<string, string>): Promise<Sourced<CampusEvent[]>> {
-  if (live('events')) {
-    try { return { data: await call<CampusEvent[]>('GET', `/events?day=${date}`), status: 'verified', source: 'DAO backend event discovery' } } catch {}
-  }
-  return { data: fixtureEvents(date, ids), status: 'simulated', source: 'Sample events — backend event discovery not connected' }
+async function discovered(): Promise<CampusEvent[]> {
+  try { return (await fetch('/data/events.json').then((r) => r.json())).events } catch { return [] }
+}
+
+export async function getEvents(date?: string): Promise<CampusEvent[]> {
+  const [own, found] = await Promise.all([getCampusEvents(date), discovered()])
+  const seen = new Set(own.map((e) => e.title + e.start))
+  return [...own, ...found.filter((e) => !seen.has(e.title + e.start))].sort((a, b) => a.start.localeCompare(b.start))
+}
+
+async function getCampusEvents(date?: string): Promise<CampusEvent[]> {
+  const fallback = () => { const reg = (window as unknown as { __daoIds?: Record<string, string> }).__daoIds ?? {}; return fixtureEvents(date ?? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), reg) }
+  if (!live('events')) return fallback()
+  try {
+    const raw = await call<{ id: string; name: string; start: string; end: string; facility_id: string | null; location?: string; source_url?: string; categories?: string[] }[]>('GET', `/events${date ? `?day=${date}` : ''}`)
+    const list = raw.map((e) => ({ id: e.id, title: e.name, start: e.start, end: e.end, facility_id: e.facility_id, category: e.categories?.[0] ?? 'event', source_url: e.source_url, location: e.location }))
+    return list.length ? list : fallback()
+  } catch { return fallback() }
+}
+
+export async function replanDay(date: string, goals: Goal[], previousScheduleId: string, reasons: string[]): Promise<ScheduleResult & { differences?: { activity_id: string; change: string; before: unknown; after: unknown }[] }> {
+  const session = live('replan') && !previousScheduleId.startsWith('local-') ? await studentSession().catch(() => null) : null
+  if (!session) return localPlan(date, goals)
+  return call<ScheduleResult>('POST', `/students/${session.id}/schedules/replan`, {
+    previous_schedule_id: previousScheduleId, reasons,
+    day: { date, timezone: 'America/New_York', alternatives: 3, travel_mode: 'WALK', allow_estimated_travel: true, allow_simulated_forecasts: true, use_default_activities: false, activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required, ...(g.event_id ? { event_id: g.event_id } : {}) })) },
+  }, session).catch(() => localPlan(date, goals))
 }
 
 export async function getTravel(originId: string, destinationId: string) {
@@ -148,26 +170,34 @@ export async function getStudyRooms(facilityId: string, start: Date, end: Date, 
 
 export type ClassRow = { id: string; title: string; kind?: string; start: string; end: string; facility_id: string | null; location: string | null; rrule?: string | null }
 export type ImportResult = { imported: number; ambiguities: { record: number; reason: string }[]; status: string }
-export type Goal = { id: string; title: string; kind: 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'; duration_minutes: number; facility_ids: string[]; required: boolean }
+export type Goal = { id: string; title: string; kind: 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'; duration_minutes: number; facility_ids: string[]; required: boolean; event_id?: string; earliest?: string; latest?: string }
 
-export async function listClasses(date?: string): Promise<ClassRow[] | null> {
-  if (!live('classes')) return null
-  const session = await studentSession()
-  if (!session) return null
-  return call<ClassRow[]>('GET', `/students/${session.id}/classes${date ? `?day=${date}` : ''}`, undefined, session)
+export async function listClasses(date: string): Promise<ClassRow[]> {
+  if (live('classes')) {
+    try {
+      const session = await studentSession()
+      if (session) return [...await call<ClassRow[]>('GET', `/students/${session.id}/classes?day=${date}`, undefined, session), ...localClasses(date)]
+    } catch {}
+  }
+  return localClasses(date)
 }
 
 export async function importClasses(format: 'json' | 'ics', content: string): Promise<ImportResult> {
-  const session = await studentSession()
-  if (!session) throw new Error('DAO server is not reachable')
-  return call<ImportResult>('POST', `/students/${session.id}/classes/import`, { format, content, timezone: 'America/New_York' }, session)
+  if (live('classes')) {
+    try {
+      const session = await studentSession()
+      if (session) return await call<ImportResult>('POST', `/students/${session.id}/classes/import`, { format, content, timezone: 'America/New_York' }, session)
+    } catch (e) { if (e instanceof ApiError && e.status === 422) throw e }
+  }
+  return localImport(format, content)
 }
 
 export async function buildDay(date: string, goals: Goal[]): Promise<ScheduleResult> {
-  const session = await studentSession()
-  if (!session) throw new Error('DAO server is not reachable')
+  if (!live('schedule') || localClasses(date).length) return localPlan(date, goals)
+  const session = await studentSession().catch(() => null)
+  if (!session) return localPlan(date, goals)
   return call<ScheduleResult>('POST', `/students/${session.id}/schedules/day`, {
     date, timezone: 'America/New_York', alternatives: 3, travel_mode: 'WALK', allow_estimated_travel: true, allow_simulated_forecasts: true, use_default_activities: false,
-    activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required })),
-  }, session)
+    activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required, ...(g.event_id ? { event_id: g.event_id } : {}), ...(g.earliest ? { earliest: g.earliest } : {}), ...(g.latest ? { latest: g.latest } : {}) })),
+  }, session).catch(() => localPlan(date, goals))
 }

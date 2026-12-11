@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../state/store'
-import { buildDay, importClasses, listClasses, live, type ClassRow, type Goal, type ImportResult } from '../data/api'
-import { nyParts } from '../data/hours'
-import SchedulePanel from './SchedulePanel'
+import { buildDay, importClasses, listClasses, type ClassRow, type Goal, type ImportResult } from '../data/api'
+import { readGoals, writeGoals } from '../data/goals'
 
 const DAYS = [['MO', 'Mon'], ['TU', 'Tue'], ['WE', 'Wed'], ['TH', 'Thu'], ['FR', 'Fri'], ['SA', 'Sat'], ['SU', 'Sun']] as const
 const KINDS: { kind: Goal['kind']; label: string; cats: string[] }[] = [
@@ -24,13 +23,10 @@ function nyOffset(date: string) {
   return m ? `${m[1]}${m[2].padStart(2, '0')}:${(m[3] ?? '00').padStart(2, '0')}` : '-05:00'
 }
 
-const GOALS_KEY = (date: string) => `dao.goals.${date}`
-
 function useGoals(date: string) {
-  const [goals, setGoals] = useState<Goal[]>(() => JSON.parse(localStorage.getItem(GOALS_KEY(date)) ?? '[]'))
-  useEffect(() => { setGoals(JSON.parse(localStorage.getItem(GOALS_KEY(date)) ?? '[]')) }, [date])
-  const save = (g: Goal[]) => { setGoals(g); localStorage.setItem(GOALS_KEY(date), JSON.stringify(g)) }
-  return [goals, save] as const
+  const version = useStore((s) => s.goalsVersion)
+  const goals = useMemo(() => readGoals(date), [date, version])
+  return [goals, (g: Goal[]) => writeGoals(date, g)] as const
 }
 
 function AddClass({ date, onDone }: { date: string; onDone: (r: ImportResult) => void }) {
@@ -139,18 +135,17 @@ function AddGoal({ onAdd }: { onAdd: (g: Goal) => void }) {
 export default function Planner() {
   const registry = useStore((s) => s.registry)
   const schedule = useStore((s) => s.schedule)
-  const plan = useStore((s) => s.plan)
-  const backend = useStore((s) => s.backend)
-  const [date, setDate] = useState(() => nyParts(new Date()).iso)
-  const [classes, setClasses] = useState<ClassRow[] | null>(null)
+  const events = useStore((s) => s.events)
+  const date = useStore((s) => s.planDate)
+  const setDate = (d: string) => useStore.getState().set({ planDate: d })
+  const [classes, setClasses] = useState<ClassRow[]>([])
   const [goals, setGoals] = useGoals(date)
   const [panel, setPanel] = useState<'none' | 'class' | 'goal'>('none')
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const online = Boolean(backend?.reachable && live('classes'))
-
-  const refresh = () => listClasses(date).then(setClasses).catch(() => setClasses(null))
-  useEffect(() => { if (online) refresh() }, [date, online])
+  const refresh = () => listClasses(date).then(setClasses)
+  useEffect(() => { refresh() }, [date])
+  const dayEvents = events.filter((e) => new Date(e.start).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === date)
 
   const onImported = (r: ImportResult) => {
     if (r.status === 'imported') { setNotice(`Saved ${r.imported} class${r.imported === 1 ? '' : 'es'}.`); setPanel('none'); refresh() }
@@ -167,7 +162,8 @@ export default function Planner() {
     try {
       const result = await buildDay(date, goals)
       useStore.getState().set({ schedule: { data: result, status: result.status === 'feasible' ? 'predicted' : 'unavailable', source: 'DAO planner' }, plan: { kind: 'plan', result: { data: result, status: 'predicted', source: 'DAO planner' }, chosen: null }, alternative: 0, demo: false })
-      if (result.status !== 'feasible') setNotice('No plan fits everything — see the reasons below.')
+      if (result.status === 'feasible') useStore.getState().set({ section: 'timeline' })
+      if (result.status !== 'feasible') setNotice('A required plan doesn’t fit — try a shorter length or another place.')
     } catch (err) {
       setNotice(String((err as { body?: { detail?: string } }).body?.detail ?? err))
     }
@@ -185,24 +181,21 @@ export default function Planner() {
         <button className="icon-btn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}>›</button>
       </header>
 
-      {!online && <p className="planner__offline">{plan?.kind === 'offline' ? plan.detail : 'Connecting to the DAO server…'}</p>}
-
-      {schedule && schedule.data.date === date && <SchedulePanel />}
 
       <section className="planner__sec">
-        <header><h4>Classes</h4><span className="muted num">{classes?.length ?? 0}</span>
-          <button className="link-btn" disabled={!online} onClick={() => setPanel(panel === 'class' ? 'none' : 'class')}>{panel === 'class' ? 'Cancel' : '+ Add class'}</button>
+        <header><h4>Classes</h4><span className="muted num">{classes.length}</span>
+          <button className="link-btn" onClick={() => setPanel(panel === 'class' ? 'none' : 'class')}>{panel === 'class' ? 'Cancel' : '+ Add class'}</button>
         </header>
         {panel === 'class' && <AddClass date={date} onDone={onImported} />}
-        {classes && classes.length > 0 ? (
+        {classes.length > 0 ? (
           <ul className="rows">
             {classes.map((c) => (
               <li key={c.id}><span className="num">{t(c.start)}–{t(c.end)}</span><span>{c.title}</span><span className="muted">{nameOf(c.facility_id, c.location)}</span></li>
             ))}
           </ul>
-        ) : online && panel !== 'class' && <p className="note">No classes on this day.</p>}
-        <label className={`file-btn${online ? '' : ' is-disabled'}`}>
-          <input type="file" accept=".ics,text/calendar" disabled={!online} onChange={(e) => { const f = e.target.files?.[0]; if (f) importIcs(f); e.target.value = '' }} />
+        ) : panel !== 'class' && <p className="note">No classes on this day.</p>}
+        <label className="file-btn">
+          <input type="file" accept=".ics,text/calendar" onChange={(e) => { const f = e.target.files?.[0]; if (f) importIcs(f); e.target.value = '' }} />
           Import calendar (.ics)
         </label>
       </section>
@@ -225,9 +218,29 @@ export default function Planner() {
         )}
       </section>
 
+      <section className="planner__sec">
+        <header><h4>Events</h4><span className="muted num">{dayEvents.length}</span></header>
+        {dayEvents.length ? (
+          <ul className="rows">
+            {dayEvents.slice(0, 8).map((e) => {
+              const b = e.facility_id ? registry?.byFacilityId.get(e.facility_id) : null
+              const added = goals.some((g) => g.event_id === e.id)
+              const mins = Math.max(15, Math.round((new Date(e.end).getTime() - new Date(e.start).getTime()) / 60000))
+              return (
+                <li key={e.id}>
+                  <span className="num">{t(e.start)}</span>
+                  <button className="row-link" onClick={() => b && useStore.getState().select(b.id)}>{e.title}<span className="muted"> · {b?.short ?? e.location ?? 'TBA'}</span></button>
+                  <button className="link-btn" disabled={added} onClick={() => setGoals([...goals, { id: `event-${e.id}`, title: e.title, kind: 'event', duration_minutes: Math.min(480, mins), facility_ids: e.facility_id ? [e.facility_id] : [], required: false, event_id: e.id, earliest: e.start, latest: e.end }])}>{added ? 'Added' : 'Add'}</button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : <p className="note">No campus events found for this day.</p>}
+      </section>
+
       {notice && <p className="planner__notice">{notice}</p>}
       <div className="planner__build">
-        <button className="btn btn--primary" disabled={!online || busy} onClick={build}>{busy ? 'Planning…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</button>
+        <button className="btn btn--primary" disabled={busy || (!goals.length && !classes.length)} onClick={build}>{busy ? 'Planning…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</button>
       </div>
     </div>
   )

@@ -55,16 +55,16 @@ export function CampusRegions() {
       {regions.map((r) => (
         <group key={r.key}>
           <mesh geometry={r.geo} position-y={0.35} renderOrder={2}>
-            <meshBasicMaterial color="#3d8bff" transparent opacity={level === 'city' ? 0.07 : 0.035} depthWrite={false} />
+            <meshBasicMaterial color="#ffffff" transparent opacity={level === 'city' ? 0.05 : 0.025} depthWrite={false} />
           </mesh>
-          <Line points={r.line} color="#5b9bff" lineWidth={1.2} dashed dashSize={14} gapSize={9} transparent opacity={0.8} depthTest={false} renderOrder={5} />
+          <Line points={r.line} color="#d8dade" lineWidth={1.2} dashed dashSize={14} gapSize={9} transparent opacity={0.8} depthTest={false} renderOrder={5} />
         </group>
       ))}
     </group>
   )
 }
 
-const occColor = (v: number) => (v < 0.4 ? '#5b6270' : v < 0.65 ? '#9cc1ff' : '#3d8bff')
+const occColor = (v: number) => (v < 0.4 ? '#4a4d53' : v < 0.65 ? '#9a9da3' : '#f2f3f5')
 
 export const useForecasts = () => useStore((s) => s.forecasts)
 
@@ -118,8 +118,8 @@ export function DayRouteLayer() {
         const pts = leg.route.points.map(([x, y, z]) => new THREE.Vector3(x, y + 2.2, z))
         return (
           <group key={i}>
-            <Line points={pts} color="#3d8bff" lineWidth={active ? 6 : 3.5} transparent opacity={dayRoute.activeLeg == null || active ? 0.95 : 0.3} depthTest={!overlay} renderOrder={10} />
-            {active && <Line ref={(l) => { flow.current[i] = l as never }} points={pts} color="#ffffff" lineWidth={3} dashed dashSize={2} gapSize={10} depthTest={!overlay} renderOrder={11} />}
+            <Line points={pts} color="#f2f3f5" lineWidth={active ? 5 : 3} transparent opacity={dayRoute.activeLeg == null || active ? 0.95 : 0.3} depthTest={!overlay} renderOrder={10} />
+            {active && <Line ref={(l) => { flow.current[i] = l as never }} points={pts} color="#15171a" lineWidth={2.5} dashed dashSize={2} gapSize={10} depthTest={!overlay} renderOrder={11} />}
           </group>
         )
       })}

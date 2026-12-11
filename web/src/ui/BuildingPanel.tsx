@@ -5,9 +5,13 @@ import { fmtHour, fmtSpan, openStatus } from '../data/hours'
 import { ACCURACY_LABEL, CATEGORY_LABEL, METHOD_LABEL } from '../data/registry'
 import { indoorRoute, searchableRooms } from '../data/indoor'
 import { getRoomAvailability, type RoomAvailability } from '../data/rooms'
+import { addGoal } from '../data/goals'
+import MenuCard from './MenuCard'
+
+const st0 = () => useStore.getState()
 import { routeBetween, type WalkRoute } from '../data/walk'
 import { walkMinutes } from '../geo'
-import type { Forecast, Sourced, ScheduledActivity } from '../data/types'
+import type { Forecast, Sourced } from '../data/types'
 import OccupancyChart, { analyse } from './OccupancyChart'
 import { Section, StatusChip } from './Status'
 
@@ -32,6 +36,7 @@ export default function BuildingPanel() {
   const [travel, setTravel] = useState<{ from: string; route: WalkRoute; backend: { duration_seconds: number | null; provider: string } | null } | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const events = useStore((s) => s.events)
 
   useEffect(() => { if (b && interior) getRoomAvailability(b, interior, new Date()).then(setAvail) }, [b?.id, interior])
 
@@ -59,6 +64,7 @@ export default function BuildingPanel() {
   }, [b?.id, schedule, alternative])
 
   if (!b) return null
+  const hereEvents = events.filter((e) => e.facility_id && e.facility_id === b.facilityId && e.end >= new Date().toISOString()).sort((x, y) => x.start.localeCompare(y.start))
   const g = b.geometry
   const isHero = Boolean(b.geometry)
   const occ = curve.length ? analyse(curve, status.data.today?.span ?? null) : null
@@ -71,15 +77,25 @@ export default function BuildingPanel() {
 
   const addToSchedule = () => {
     const s = useStore.getState()
-    if (!s.schedule || !bestSlot) return
-    const start = new Date(now); start.setHours(Math.floor(bestSlot.h), 0, 0, 0)
-    const end = new Date(start.getTime() + 60 * 60000)
-    const act: ScheduledActivity = { id: `local-${b.id}-${start.getHours()}`, title: b.category === 'gym' ? 'Workout' : b.category === 'library' ? 'Study block' : `Visit ${b.short}`, kind: b.category === 'gym' ? 'gym' : b.category === 'library' ? 'study' : 'event', start: start.toISOString(), end: end.toISOString(), facility_id: b.facilityId!, fixed: false, reservation_id: null, forecast: curve.find((c) => new Date(c.data.at).getHours() === start.getHours())?.data ?? null }
-    const data = structuredClone(s.schedule.data)
-    const alt = data.alternatives[s.alternative]
-    alt.activities = [...alt.activities.filter((a) => a.id !== act.id), act].sort((x, y) => x.start.localeCompare(y.start))
-    s.set({ schedule: { ...s.schedule, data }, activeActivity: act.id })
+    if (!b.facilityId || !bestSlot) return
+    const kind = b.category === 'gym' ? 'gym' : b.category === 'library' ? 'study' : b.category === 'dining' ? 'meal' : b.category === 'lab' ? 'lab' : 'study'
+    const title = kind === 'gym' ? `Workout at ${b.short}` : kind === 'meal' ? `Meal at ${b.short}` : kind === 'lab' ? `Lab time at ${b.short}` : `Study at ${b.short}`
+    addGoal(s.planDate, { id: `${kind}-${b.id}`, title, kind, duration_minutes: kind === 'meal' ? 45 : 60, facility_ids: [b.facilityId], required: false })
     setAdded(fmtHour(bestSlot.h))
+  }
+
+  const directions = () => {
+    const s = useStore.getState()
+    if (!travel || travel.route.points.length < 2) return
+    s.set({ dayRoute: { legs: [{ from: travel.from, to: b.short, route: travel.route }], activeLeg: 0 }, layers: { ...s.layers, routes: true }, level: 'campus' })
+    s.fly({ kind: 'route' })
+    window.setTimeout(() => {
+      const st = useStore.getState()
+      if (st.selectedId !== b.id) return
+      const target = st.indoor.target ? st.interior?.nodes.find((n) => n.id === st.indoor.target) : null
+      st.set({ level: 'building', floor: target ? target.level : null, exploded: false })
+      st.fly({ kind: 'building', id: b.id, floor: target ? target.level : null })
+    }, st0().reducedMotion ? 1500 : 3500)
   }
 
   return (
@@ -87,7 +103,7 @@ export default function BuildingPanel() {
       <header className="bp__head">
         <div className="bp__eyebrow">
           <span className="mono">{CATEGORY_LABEL[b.category]}</span>
-          <span className="mono muted">{b.campus === 'manhattan' ? 'Washington Square' : b.campus === 'brooklyn' ? 'Downtown Brooklyn' : 'NYU, citywide'}</span>
+          <span className="mono muted">{b.campus === 'manhattan' ? 'Manhattan' : b.campus === 'brooklyn' ? 'Brooklyn' : 'NYU, citywide'}</span>
         </div>
         <h2>{b.name}</h2>
         <p className="bp__addr mono">{b.address}</p>
@@ -127,7 +143,7 @@ export default function BuildingPanel() {
                 <div><dt>Quietest</dt><dd>{occ.quiet.map((q) => fmtHour(q.h)).join(', ')}</dd></div>
               </dl>
             )}
-            <p className="note">{curve[0].source}. Seasonal development model, not live counts.</p>
+            <p className="note">Model estimate by hour; not a live count.</p>
           </Section>
         )}
 
@@ -145,8 +161,8 @@ export default function BuildingPanel() {
             </div>
           )}
           <div className="actions">
-            <button className="btn btn--primary" disabled={!b.facilityId || !bestSlot || !!added} onClick={addToSchedule}>
-              {added ? `Added · ${added}` : bestSlot ? `Add at ${fmtHour(bestSlot.h)}` : 'Add to schedule'}
+            <button className="btn btn--primary" disabled={!b.facilityId || !!added} onClick={addToSchedule}>
+              {added ? 'Added to plans' : 'Add to my day'}
             </button>
             {travel && travel.route.points.length > 1 && (
               <button className="btn" onClick={() => {
@@ -157,7 +173,7 @@ export default function BuildingPanel() {
               }}>Show route</button>
             )}
           </div>
-          {added && <p className="note">Added to this device only — schedule sync needs the backend optimizer.</p>}
+          {added && <p className="note">Added to your plans — open Today and build your day to place it.</p>}
         </Section>
 
         {isHero && interior && (
@@ -203,10 +219,12 @@ export default function BuildingPanel() {
             </label>
             {route && (
               <ol className="steps">
+                {travel && <li>Walk {Math.round(minutes ?? 0)} min from {travel.from}</li>}
                 <li>Enter at the main entrance</li>
                 {route.steps.map((st, i) => <li key={i}>{st}</li>)}
               </ol>
             )}
+            {route && travel && <button className="btn" onClick={directions}>Show directions</button>}
             {roomSel && <p className="sel-room">Selected · <strong>{roomSel}</strong></p>}
             <p className="note">{interior.note}</p>
           </Section>
@@ -229,15 +247,35 @@ export default function BuildingPanel() {
           </Section>
         )}
 
+        {b.category === 'dining' && (
+          <Section index="05" title="Today’s menu">
+            <MenuCard building={b} />
+          </Section>
+        )}
+
+        {hereEvents.length > 0 && (
+          <Section index="06" title="Events here">
+            <ul className="rows">
+              {hereEvents.slice(0, 6).map((e) => (
+                <li key={e.id}>
+                  <span className="num">{new Date(e.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })} {timeOf(e.start)}</span>
+                  <span>{e.title}</span>
+                  {e.source_url ? <a className="link-btn" href={e.source_url} target="_blank" rel="noreferrer">Details</a> : <span />}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
         {b.amenities && b.amenities.length > 0 && (
-          <Section index="06" title="Facilities">
+          <Section index="07" title="Facilities">
             <ul className="amen">
               {b.amenities.map((a) => <li key={a.label}><span>{a.label}</span><StatusChip status={a.status} title={a.note} /></li>)}
             </ul>
           </Section>
         )}
 
-        <Section index="07" title="Model & data">
+        <Section index="08" title="Model & data">
           <dl className="facts facts--grid">
             <div><dt>Model</dt><dd>{ACCURACY_LABEL[b.model.accuracy] ?? b.model.accuracy}</dd></div>
             {g && <div><dt>Roof height</dt><dd>{g.heightM.toFixed(1)} m <StatusChip status="measured" /></dd></div>}

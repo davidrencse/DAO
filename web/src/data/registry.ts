@@ -1,4 +1,5 @@
 import entries from '../registry/buildings.json'
+import buildingNames from '../registry/building-names.json'
 import { CAMPUS_VIEWS, toLocal } from '../geo'
 import type { Building, FootprintGeometry, RegistryEntry } from './types'
 
@@ -23,10 +24,11 @@ export async function loadRegistry(): Promise<Registry> {
   const lots: Building[] = Object.entries(geo.nyuLots ?? {}).map(([bbl, g]) => {
     const [x, z] = g.centroid
     const campus = g.borough === 'MN' && Math.hypot(x - CAMPUS_VIEWS.manhattan.target[0], z - CAMPUS_VIEWS.manhattan.target[1]) < 1600 ? 'manhattan' : g.borough === 'BK' && Math.hypot(x - CAMPUS_VIEWS.brooklyn.target[0], z - CAMPUS_VIEWS.brooklyn.target[1]) < 1200 ? 'brooklyn' : 'other'
-    const name = titleCase(g.address)
+    const address = titleCase(g.address)
+    const name = LOT_NAMES[bbl] ?? address
     return {
-      id: 'lot-' + bbl, name, short: name.replace(/ (Street|Avenue|Place|Square)\b.*/, (m) => ' ' + m.trim().split(' ')[0].slice(0, 2) + '.'),
-      address: `${name}, ${BORO[g.borough] ?? g.borough}`, campus, category: g.bldgclass?.startsWith('H') || g.bldgclass?.startsWith('D') ? 'residence' : 'nyu_property',
+      id: 'lot-' + bbl, name, short: name,
+      address: `${address}, ${BORO[g.borough] ?? g.borough}`, campus, category: g.bldgclass?.startsWith('H') || g.bldgclass?.startsWith('D') ? 'residence' : 'nyu_property',
       location: { lat: g.lat, lon: g.lon, status: 'verified', source: `MapPLUTO lot centroid, BBL ${bbl}` },
       floors: g.floors ? { total: g.floors, status: 'verified', source: 'MapPLUTO numfloors' } : undefined,
       model: { kind: 'procedural', accuracy: 'measured_massing' },
@@ -45,6 +47,8 @@ export async function loadRegistry(): Promise<Registry> {
     lots: geo.lots,
   }
 }
+
+const LOT_NAMES: Readonly<Record<string, string>> = buildingNames.byBbl
 
 const BORO: Record<string, string> = { MN: 'Manhattan', BK: 'Brooklyn', QN: 'Queens', BX: 'Bronx', SI: 'Staten Island' }
 const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\b(\d+)(St|Nd|Rd|Th)\b/g, (_, n, x) => n + x.toLowerCase())

@@ -20,10 +20,12 @@ function Environment() {
   const scene = useThree((s) => s.scene)
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl)
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    scene.environment = env
+    const room = new RoomEnvironment()
+    const target = pmrem.fromScene(room, 0.04)
+    room.dispose()
+    scene.environment = target.texture
     scene.environmentIntensity = 0.35
-    return () => { env.dispose(); pmrem.dispose() }
+    return () => { scene.environment = null; target.dispose(); pmrem.dispose() }
   }, [gl, scene])
   return null
 }
