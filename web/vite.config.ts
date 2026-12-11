@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5317,
-    proxy: { '/api': { target: process.env.DAO_API_ORIGIN ?? 'http://127.0.0.1:8000', changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, '') } },
+    proxy: { '/api': { target: process.env.DAO_API_ORIGIN ?? 'http://127.0.0.1:8010', changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, '') } },
   },
   worker: { format: 'es' },
 })

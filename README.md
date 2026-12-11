@@ -1,6 +1,12 @@
-# DAO backend
+# DAO Campus Planner
 
-FastAPI campus intelligence service. All implementation and local runtime files live in this directory. No frontend changes are required.
+FastAPI campus intelligence service and a campus map in `web/`. See the [planner API design](docs/dao-planner-proposal.md).
+
+Run `./run.sh`, then `cd web && npm run dev` and open the **Day planner** at `http://localhost:5317`. For a no-credential local demo, leave the service key unset and bind the backend to loopback. Deploy behind a same-origin gateway that injects the service key. The demo profile is stored in the browser tab's session storage; reloading the tab keeps it, and closing the tab can lose access to the profile.
+
+The planner needs fresh campus hours to place flexible blocks. Run `python -m dao.cli sync` in the activated environment with your backend settings, or enable scheduled sync. Estimated walking is opt-in; missing hours or unavailable routes are not replaced with sample data.
+
+Optional Todoist demo: set `DAO_TODOIST_TOKEN`, `DAO_TODOIST_PROJECT`, and `DAO_TODOIST_STUDENT` (the permitted local profile's student ID), then restart the backend. Import is read-only and single-account; do not use a personal token for a shared deployment.
 
 ## Run
 

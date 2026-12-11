@@ -65,7 +65,7 @@ export type Forecast = {
 export type ScheduledActivity = {
   id: string
   title: string
-  kind: 'class' | 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'
+  kind: 'class' | 'meeting' | 'personal' | 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'
   start: string
   end: string
   facility_id: string
@@ -73,6 +73,8 @@ export type ScheduledActivity = {
   reservation_id: string | null
   forecast: Forecast | null
   room?: string
+  task_id?: string
+  late?: boolean
 }
 
 export type TravelLeg = {
@@ -101,7 +103,8 @@ export type ScheduleResult = {
   date: string
   status: 'feasible' | 'infeasible' | 'unknown'
   alternatives: ScheduleAlternative[]
-  explanations: unknown[]
+  explanations: { code: string; detail?: string; activity_id?: string }[]
+  differences?: { activity_id: string; change: string; before?: ScheduledActivity; after?: ScheduledActivity }[]
 }
 
 export type CampusEvent = {
