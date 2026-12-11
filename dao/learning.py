@@ -95,6 +95,17 @@ class PreferenceTrainer:
                             job.state='disabled'
                             session.commit()
                             continue
+                        import io
+                        current=training_examples(session)
+                        current_train=current[:max(1,int(len(current)*.8))]
+                        buffer=io.StringIO(newline='')
+                        writer=csv.DictWriter(buffer,fieldnames=['instruction','response'])
+                        writer.writeheader()
+                        writer.writerows({key:item[key] for key in writer.fieldnames} for item in current_train)
+                        if hashlib.sha256(buffer.getvalue().encode()).hexdigest()!=p['provenance']['dataset_hash']:
+                            job.state='consent_or_data_changed'
+                            session.commit()
+                            continue
                         dataset=client.datasets.upload_file(p['path'],name='DAO minimized preference feedback',processing_mode='raw',column_mapping={'prompt':'instruction','completion':'response'})
                         p.update(dataset_id=dataset.dataset_id,stage='import')
                     elif stage=='import':

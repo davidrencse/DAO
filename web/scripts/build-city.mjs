@@ -13,6 +13,7 @@ const RAD = Math.PI / 180
 const KX = RAD * R * Math.cos(ORIGIN.lat * RAD)
 const KZ = RAD * R
 const FT = 0.3048
+const MAIN_BRIDGE = /^(BROOKLYN|MANHATTAN|WILLIAMSBURG) (BRIDGE|BRG|BRDG)( PEDESTRIAN PATH| PED AND BIKE| BIKE PATH)?$/i
 
 const project = ([lon, lat]) => [(lon - ORIGIN.lon) * KX, -(lat - ORIGIN.lat) * KZ]
 const q = (v) => Math.round(v * 10)
@@ -21,6 +22,15 @@ const [maxX, minZ] = project([BOX.e, BOX.n])
 const RECT = { minX, maxX, minZ, maxZ }
 
 async function soql(id, params) {
+  const cacheFile = join(root, '.cache', id + '-' + Buffer.from(JSON.stringify(params)).toString('base64url').slice(0, 40) + '.json')
+  try { return JSON.parse(await readFile(cacheFile, 'utf8')) } catch {}
+  const rows = await download(id, params)
+  await mkdir(dirname(cacheFile), { recursive: true })
+  await writeFile(cacheFile, JSON.stringify(rows))
+  return rows
+}
+
+async function download(id, params) {
   const rows = []
   for (let offset = 0; ; offset += 50000) {
     const url = new URL(API + id + '.json')
@@ -51,10 +61,10 @@ function simplify(points, tol) {
   while (stack.length) {
     const [a, b] = stack.pop()
     const [ax, az] = points[a], [bx, bz] = points[b]
-    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1e-9
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz)
     let best = -1, idx = -1
     for (let i = a + 1; i < b; i++) {
-      const d = Math.abs(dz * points[i][0] - dx * points[i][1] + bx * az - bz * ax) / len
+      const d = len < 1e-6 ? Math.hypot(points[i][0] - ax, points[i][1] - az) : Math.abs(dz * points[i][0] - dx * points[i][1] + bx * az - bz * ax) / len
       if (d > best) { best = d; idx = i }
     }
     if (best > tol) { keep[idx] = 1; stack.push([a, idx], [idx, b]) }
@@ -213,7 +223,7 @@ async function main() {
         return Math.max(0, 41 - dm * 0.06)
       })
     }
-    const named = s.t === 3 && /^(BROOKLYN|MANHATTAN|WILLIAMSBURG) BRIDGE/i.test(s.n || '')
+    const named = s.t === 3 && MAIN_BRIDGE.test(s.n || '')
     streets.push({ t: s.t, w: Math.round(s.w * 10) / 10, ...(named ? { n: s.n } : {}), p: s.pts.flatMap(([x, z]) => [q(x), q(z)]), ...(ys ? { y: ys.map((y) => Math.round(y * 10)) } : {}) })
     const walkable = [1, 6, 7, 10].includes(s.t) || named
     if (!walkable) continue
@@ -235,8 +245,9 @@ async function main() {
   const towers = []
   const byBridge = new Map()
   for (const s of pending) {
-    if (s.t !== 3 || !/^(BROOKLYN|MANHATTAN|WILLIAMSBURG) BRIDGE/i.test(s.n || '')) continue
-    const name = s.n.replace(/ BRIDGE.*/i, ' Bridge').replace(/^\w+/, (w) => w[0] + w.slice(1).toLowerCase())
+    if (s.t !== 3 || !MAIN_BRIDGE.test(s.n || '')) continue
+    const word = s.n.split(' ')[0]
+    const name = word[0] + word.slice(1).toLowerCase() + ' Bridge'
     for (let i = 1; i < s.pts.length; i++) {
       if (s.water[i] !== s.water[i - 1]) {
         const p = s.water[i] ? s.pts[i] : s.pts[i - 1]
@@ -300,7 +311,11 @@ async function main() {
     const src = entry.footprint
     if (!src) continue
     let match = null, method = null
-    if (src.bbl) {
+    if (src.bin) {
+      match = all.find((a) => a.rec.i === src.bin) || null
+      method = match ? (src.note ? 'complex_footprint' : 'bin') : null
+    }
+    if (!match && src.bbl) {
       const cands = all.filter((a) => a.bbl === src.bbl)
       if (cands.length) { match = cands.sort((x, y) => y.h - x.h)[0]; method = 'bbl' }
     }
@@ -318,7 +333,7 @@ async function main() {
     if (!match) { console.warn(`  unresolved footprint: ${entry.id}`); continue }
     registryGeometry[entry.id] = {
       bin: match.rec.i, bbl: match.bbl, heightM: Math.round(match.h * 10) / 10, groundM: Math.round(match.ground * 10) / 10,
-      centroid: [Math.round(match.c[0] * 10) / 10, Math.round(match.c[1] * 10) / 10], year: match.rec.y, rings: match.rec.p, method,
+      centroid: [Math.round(match.c[0] * 10) / 10, Math.round(match.c[1] * 10) / 10], year: match.rec.y, rings: match.rec.p, method, ...(src.note ? { note: src.note } : {}),
     }
     console.log(`  ${entry.id.padEnd(16)} ${method.padEnd(18)} BIN ${match.rec.i} h=${match.h.toFixed(1)}m year=${match.rec.y}`)
   }

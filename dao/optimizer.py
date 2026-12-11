@@ -23,6 +23,9 @@ async def optimize(session, student, request, travel, previous=None):
     def minute(value):
         return math.ceil((utc(value)-base).total_seconds()/60)
     first = minute(datetime.combine(request.date, time(request.day_start), zone))
+    current_time = datetime.now(timezone.utc)
+    if request.date == current_time.astimezone(zone).date():
+        first = max(first, minute(current_time))
     end_day = datetime.combine(request.date, time.min, zone)+timedelta(days=1) if request.day_end==24 else datetime.combine(request.date, time(request.day_end), zone)
     last = minute(end_day)
     prefs = Preferences.model_validate(student.preferences)

@@ -9,6 +9,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from .db import Commitment, Entity, Record, now
+from .schemas import Interval
 from .temporal import expand_meeting
 
 CATEGORIES = {
@@ -31,6 +32,8 @@ def classify(text):
 
 
 def event_time(value):
+    if not isinstance(value, str):
+        raise ValueError('Event timestamp must be an ISO string with an offset')
     try:
         result = datetime.fromisoformat(value.replace('Z', '+00:00'))
     except ValueError:
@@ -41,6 +44,18 @@ def event_time(value):
 
 
 def normalize_event(raw, source_url):
+    if not isinstance(raw, dict):
+        raise ValueError('Event must be a structured JSON object')
+    if not isinstance(raw.get('name'), str) or not isinstance(raw.get('description', ''), str):
+        raise ValueError('Event name and description must be text')
+    for key in ('categories','eligibility'):
+        value = raw.get(key, [])
+        if isinstance(value, str):
+            raw[key] = [part.strip() for part in value.split(',') if part.strip()]
+        elif not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+            raise ValueError('Event categories and eligibility must be lists of text values')
+    if raw.get('application_deadline'):
+        event_time(raw['application_deadline'])
     start, end = event_time(raw.get('start', raw.get('startDate'))), event_time(raw.get('end', raw.get('endDate')))
     if end <= start:
         raise ValueError('Event end must follow start')
@@ -60,13 +75,15 @@ def normalize_event(raw, source_url):
 def discover(session, university_id, day=None):
     from .catalog import resolve
     result, seen = [], set()
+    university = session.get(Entity, university_id)
+    zone = ZoneInfo(university.timezone if university else 'America/New_York')
     rows = session.scalars(select(Record).where(Record.kind == 'event', Record.university_id == university_id)).all()
     for row in rows:
         item = dict(row.payload)
         if item.get('rrule'):
             continue
         start = event_time(item['start'])
-        if day and start.astimezone(ZoneInfo('America/New_York')).date() != day:
+        if day and start.astimezone(zone).date() != day:
             continue
         key = (re.sub(r'\W+', '', item['name'].casefold()), int(start.timestamp() // 60), item.get('location', '').casefold())
         if key in seen:
@@ -84,7 +101,8 @@ async def recommendations(session, student, day, travel):
     from .schemas import Preferences
     prefs = Preferences.model_validate(student.preferences)
     events = discover(session, student.university_id, day)
-    meetings = [m for c in session.scalars(select(Commitment).where(Commitment.student_id == student.id)) for m in expand_meeting(c.payload, day, 'America/New_York')]
+    university = session.get(Entity, student.university_id)
+    meetings = [m for c in session.scalars(select(Commitment).where(Commitment.student_id == student.id)) for m in expand_meeting(c.payload, day, university.timezone)]
     if not events:
         return []
     interests = ' '.join(prefs.interests).replace('_', ' ')

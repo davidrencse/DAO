@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from .catalog import facility_id
 from .db import Entity, Reservation, now, stamp
 from .ingestion import Fetcher, SourceUnavailable, USER_AGENT
-from .temporal import is_open, merge, utc
+from .temporal import is_open, localize, merge, utc
 
 ROOM_PAGES = {
     'bobst-individual': ('https://nyu.libcal.com/reserve/bobst-individual-study', 'bobst', 1, 1, 180, 14),
@@ -127,6 +127,7 @@ class LibCal:
                 if not isinstance(data,dict) or not isinstance(data.get('slots'),list):
                     return {**base,'room_catalog':rooms,'reason':'Availability response inaccessible; authentication or browser handoff required','authentication_url':url}
                 available = []
+                parsing_unknown = False
                 for room in rooms:
                     intervals=[]
                     for slot in data['slots']:
@@ -134,15 +135,18 @@ class LibCal:
                             continue
                         try:
                             a,b = datetime.fromisoformat(slot['start']),datetime.fromisoformat(slot['end'])
-                            if a.tzinfo is None or b.tzinfo is None:
-                                continue
+                            a = localize(a,facility.timezone) if a.tzinfo is None else a
+                            b = localize(b,facility.timezone) if b.tzinfo is None else b
                             intervals.append((a,b))
                         except (ValueError,KeyError):
+                            parsing_unknown = True
                             continue
                     if any(a<=utc(start) and utc(end)<=b for a,b in merge(intervals)):
                         available.append(room)
+                if parsing_unknown and not available:
+                    return {**base,'room_catalog':rooms,'reason':'Availability contains ambiguous or unsupported timestamps'}
                 return {**base,'status':'available' if available else 'unavailable','rooms':available,'reason':None,'verification':'measured_public_availability; final eligibility checked at booking'}
-            except (httpx.HTTPError,SourceUnavailable,ImportError,RuntimeError) as error:
+            except Exception as error:
                 return {**base,'reason':type(error).__name__+': public availability unavailable','authentication_url':url}
 
     async def submit(self, reservation):
