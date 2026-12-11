@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
 import * as THREE from 'three'
 import { useStore } from '../state/store'
 import { CAMPUS_VIEWS, toLocal, type CampusKey } from '../geo'
 import type { Registry } from '../data/registry'
-import { getForecast } from '../data/api'
-import type { Building, Forecast } from '../data/types'
+import type { Building } from '../data/types'
 
 function hull(points: [number, number][]) {
   const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
