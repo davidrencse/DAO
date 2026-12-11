@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react'
 import Scene from './scene/Scene'
 import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
-import { getForecast, getSchedule, probeBackend } from './data/api'
+import { getForecast, getPersonalPlan, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
 import { nyParts } from './data/hours'
 import BuildingPanel from './ui/BuildingPanel'
-import SchedulePanel from './ui/SchedulePanel'
+import Sidebar from './ui/Sidebar'
+import { InspectCard, NavWidget } from './ui/MapControls'
 import Labels from './ui/Labels'
-import { DataStatus, Dock, PerfHud, TopBar } from './ui/Chrome'
+import { Dock, PerfHud, TopBar } from './ui/Chrome'
 
 export default function App() {
   const registry = useStore((s) => s.registry)
   const schedule = useStore((s) => s.schedule)
   const alternative = useStore((s) => s.alternative)
   const selectedId = useStore((s) => s.selectedId)
+  const dusk = useStore((s) => s.dusk)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
 
@@ -28,8 +30,11 @@ export default function App() {
 
   useEffect(() => {
     if (!registry) return
-    const ids = Object.fromEntries(registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!]))
-    getSchedule(nyParts(new Date()).iso, ids).then((schedule) => useStore.getState().set({ schedule }))
+    getPersonalPlan(nyParts(new Date()).iso).then((plan) => {
+      const s = useStore.getState()
+      if (s.demo) return
+      s.set({ plan, schedule: plan.kind === 'plan' ? plan.result : null, alternative: plan.kind === 'plan' ? plan.chosen ?? 0 : 0 })
+    })
   }, [registry])
 
   const now = useStore((s) => s.now)
@@ -54,14 +59,15 @@ export default function App() {
   }, [schedule, alternative, registry])
 
   return (
-    <div className="app">
+    <div className={`app${dusk ? ' is-dusk' : ''}`}>
       <div className="stage"><Scene /></div>
       <Labels />
+      <InspectCard />
       <TopBar />
-      <SchedulePanel />
+      <Sidebar />
       {selectedId && <BuildingPanel key={selectedId} />}
       <Dock />
-      <DataStatus />
+      <NavWidget />
       <PerfHud />
       {!ready && !error && <div className="loader"><span className="mono">Loading city model</span><span className="loader__bar" /></div>}
       {error && <div className="loader"><span className="mono">Could not load city data</span><p className="note">{error}. Run <code>npm run data</code> to build public/data.</p></div>}

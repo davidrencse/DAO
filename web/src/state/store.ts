@@ -3,18 +3,22 @@ import type { Registry } from '../data/registry'
 import type { CityMeta, CampusKey } from '../geo'
 import type { Forecast, ScheduleResult, Sourced } from '../data/types'
 import type { WalkRoute } from '../data/walk'
-import type { BackendState } from '../data/api'
+import type { BackendState, PlanState } from '../data/api'
 import type { HeroLayout } from '../scene/heroGeometry'
+import type { IndoorModel } from '../data/indoor'
 
 export type Level = 'city' | 'campus' | 'building'
 export type LayerKey = 'labels' | 'status' | 'congestion' | 'routes' | 'events' | 'lots'
 
 export type CameraIntent =
   | { kind: 'overview' }
+  | { kind: 'nyc' }
   | { kind: 'campus'; campus: CampusKey }
   | { kind: 'building'; id: string; floor?: number | null }
   | { kind: 'route' }
   | { kind: 'reveal' }
+  | { kind: 'restore' }
+  | { kind: 'inside'; id: string; floor: number }
 
 export type DayRoute = { legs: { from: string; to: string; route: WalkRoute }[]; activeLeg: number | null }
 
@@ -29,18 +33,26 @@ type State = {
   layers: Record<LayerKey, boolean>
   exploded: boolean
   floor: number | null
+  inside: boolean
+  room: string | null
   iso: boolean
   dusk: boolean
+  photo: boolean
+  photoAttribution: string
+  inspect: { bin: number; h: number; year: number; x: number; z: number } | null
   reducedMotion: boolean
   perf: boolean
   intent: CameraIntent & { nonce: number }
   schedule: Sourced<ScheduleResult> | null
+  plan: PlanState | null
+  demo: boolean
   alternative: number
   activeActivity: string | null
   dayRoute: DayRoute | null
   indoor: { target: string | null; accessible: boolean }
   now: Date
   heroLayout: HeroLayout | null
+  interior: IndoorModel | null
   forecasts: Record<string, Forecast>
   stats: { tiles: number; triangles: number; calls: number; fps: number; geometries: number }
   set: (p: Partial<State>) => void
@@ -62,18 +74,26 @@ export const useStore = create<State>((set, get) => ({
   layers: { labels: true, status: true, congestion: true, routes: true, events: false, lots: false },
   exploded: false,
   floor: null,
+  inside: false,
+  room: null,
   iso: false,
   dusk: false,
+  photo: false,
+  photoAttribution: '',
+  inspect: null,
   reducedMotion: prefersReduced,
   perf: false,
   intent: { kind: 'reveal', nonce: 0 },
   schedule: null,
+  plan: null,
+  demo: false,
   alternative: 0,
   activeActivity: null,
   dayRoute: null,
   indoor: { target: null, accessible: false },
   now: new Date(),
   heroLayout: null,
+  interior: null,
   forecasts: {},
   stats: { tiles: 0, triangles: 0, calls: 0, fps: 0, geometries: 0 },
   set: (p) => set(p),
@@ -81,11 +101,12 @@ export const useStore = create<State>((set, get) => ({
   toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),
   select: (id) => {
     if (!id) {
-      set({ selectedId: null, exploded: false, floor: null, level: get().campus ? 'campus' : 'city' })
+      set({ selectedId: null, exploded: false, floor: null, inside: false, room: null, level: get().campus ? 'campus' : 'city' })
+      get().fly({ kind: 'restore' })
       return
     }
     const b = get().registry?.byId.get(id)
-    set({ selectedId: id, level: 'building', campus: b?.campus ?? get().campus, exploded: false, floor: null, indoor: { ...get().indoor, target: null } })
+    set({ selectedId: id, level: 'building', campus: b && b.campus !== 'other' ? b.campus : get().campus, exploded: false, floor: null, inside: false, room: null, indoor: { ...get().indoor, target: null } })
     get().fly({ kind: 'building', id })
   },
 }))

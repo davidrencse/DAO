@@ -8,8 +8,8 @@ export type Sourced<T> = {
   note?: string
 }
 
-export type Campus = 'manhattan' | 'brooklyn'
-export type Category = 'gym' | 'library' | 'dining' | 'academic' | 'lab' | 'student_center'
+export type Campus = 'manhattan' | 'brooklyn' | 'other'
+export type Category = 'gym' | 'library' | 'dining' | 'academic' | 'lab' | 'student_center' | 'residence' | 'nyu_property'
 
 export type RegistryEntry = {
   id: string
@@ -45,6 +45,8 @@ export type FootprintGeometry = {
   method: 'bbl' | 'bin' | 'point_in_footprint' | 'nearest_footprint' | 'complex_footprint'
   note?: string
   parts?: { bin: number; heightM: number; rings: number[][][] }[]
+  floors?: number | null
+  floorsStatus?: 'verified' | 'estimated'
 }
 
 export type Building = RegistryEntry & { geometry?: FootprintGeometry; x: number; z: number }

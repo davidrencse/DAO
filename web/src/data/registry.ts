@@ -1,5 +1,5 @@
 import entries from '../registry/buildings.json'
-import { toLocal } from '../geo'
+import { CAMPUS_VIEWS, toLocal } from '../geo'
 import type { Building, FootprintGeometry, RegistryEntry } from './types'
 
 export type NyuLot = { bbl: string; address: string; borough: string; floors: number | null; year: number | null; lat: number; lon: number }
@@ -14,12 +14,27 @@ export type Registry = {
 
 export async function loadRegistry(): Promise<Registry> {
   const res = await fetch('/data/registry-geometry.json')
-  const geo: { buildings: Record<string, FootprintGeometry>; lots: NyuLot[] } = await res.json()
-  const buildings = (entries as RegistryEntry[]).map((e) => {
+  const geo: { buildings: Record<string, FootprintGeometry>; nyuLots?: Record<string, FootprintGeometry & { address: string; borough: string; bldgclass: string; lat: number; lon: number }>; lots: NyuLot[] } = await res.json()
+  const curated = (entries as RegistryEntry[]).map((e) => {
     const g = geo.buildings[e.id]
-    const [x, z] = g ? g.centroid : toLocal(e.location.lat, e.location.lon)
+    const [x, z] = g && g.method !== 'complex_footprint' && !e.parent ? g.centroid : toLocal(e.location.lat, e.location.lon)
     return { ...e, geometry: g, x, z }
   })
+  const lots: Building[] = Object.entries(geo.nyuLots ?? {}).map(([bbl, g]) => {
+    const [x, z] = g.centroid
+    const campus = g.borough === 'MN' && Math.hypot(x - CAMPUS_VIEWS.manhattan.target[0], z - CAMPUS_VIEWS.manhattan.target[1]) < 1600 ? 'manhattan' : g.borough === 'BK' && Math.hypot(x - CAMPUS_VIEWS.brooklyn.target[0], z - CAMPUS_VIEWS.brooklyn.target[1]) < 1200 ? 'brooklyn' : 'other'
+    const name = titleCase(g.address)
+    return {
+      id: 'lot-' + bbl, name, short: name.replace(/ (Street|Avenue|Place|Square)\b.*/, (m) => ' ' + m.trim().split(' ')[0].slice(0, 2) + '.'),
+      address: `${name}, ${BORO[g.borough] ?? g.borough}`, campus, category: g.bldgclass?.startsWith('H') || g.bldgclass?.startsWith('D') ? 'residence' : 'nyu_property',
+      location: { lat: g.lat, lon: g.lon, status: 'verified', source: `MapPLUTO lot centroid, BBL ${bbl}` },
+      floors: g.floors ? { total: g.floors, status: 'verified', source: 'MapPLUTO numfloors' } : undefined,
+      model: { kind: 'procedural', accuracy: 'measured_massing' },
+      provenance: [{ label: 'Lot & ownership (MapPLUTO)', url: 'https://data.cityofnewyork.us/d/64uk-42ks', status: 'verified' }],
+      geometry: g, x, z,
+    } as Building
+  })
+  const buildings = [...curated, ...lots]
   const byBin = new Map<number, Building>()
   for (const b of buildings) if (b.geometry && !b.parent && !byBin.has(b.geometry.bin)) byBin.set(b.geometry.bin, b)
   return {
@@ -31,7 +46,12 @@ export async function loadRegistry(): Promise<Registry> {
   }
 }
 
+const BORO: Record<string, string> = { MN: 'Manhattan', BK: 'Brooklyn', QN: 'Queens', BX: 'Bronx', SI: 'Staten Island' }
+const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\b(\d+)(St|Nd|Rd|Th)\b/g, (_, n, x) => n + x.toLowerCase())
+
 export const CATEGORY_LABEL: Record<string, string> = {
+  residence: 'NYU residence',
+  nyu_property: 'NYU property',
   gym: 'Athletics',
   library: 'Library',
   dining: 'Dining',
