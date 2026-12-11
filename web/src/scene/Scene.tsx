@@ -1,7 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { AdaptiveDpr, PerformanceMonitor } from '@react-three/drei'
-import { EffectComposer, N8AO, Vignette } from '@react-three/postprocessing'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { useStore } from '../state/store'
@@ -9,23 +8,24 @@ import City from './City'
 import Terrain from './Terrain'
 import CameraRig from './CameraRig'
 import HeroBuilding from './HeroBuilding'
+import PhotoTiles from './PhotoTiles'
 import { CampusRegions, DayRouteLayer, Markers } from './Overlays'
-import { INDOOR_404 } from '../data/indoor'
-import { cameraState } from './cameraState'
 import { Projector } from './anchors'
 
-const DAY_BG = '#e6e4df'
-const DUSK_BG = '#151a20'
+const DAY_BG = '#141518'
+const DUSK_BG = '#111215'
 
 function Environment() {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl)
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    scene.environment = env
+    const room = new RoomEnvironment()
+    const target = pmrem.fromScene(room, 0.04)
+    room.dispose()
+    scene.environment = target.texture
     scene.environmentIntensity = 0.35
-    return () => { env.dispose(); pmrem.dispose() }
+    return () => { scene.environment = null; target.dispose(); pmrem.dispose() }
   }, [gl, scene])
   return null
 }
@@ -51,7 +51,7 @@ function Stats() {
     if (now - last.current > 1000) {
       const s = useStore.getState()
       const fps = Math.round((frames.current * 1000) / (now - last.current))
-      if (s.perf || Math.abs(fps - s.stats.fps) > 6) s.set({ stats: { ...s.stats, fps, triangles: gl.info.render.triangles, calls: gl.info.render.calls, geometries: gl.info.memory.geometries } })
+      if (s.perf) s.set({ stats: { ...s.stats, fps, triangles: gl.info.render.triangles, calls: gl.info.render.calls, geometries: gl.info.memory.geometries } })
       frames.current = 0
       last.current = now
     }
@@ -61,35 +61,17 @@ function Stats() {
 
 function Lights({ sun }: { sun: React.RefObject<THREE.DirectionalLight | null> }) {
   const dusk = useStore((s) => s.dusk)
-  const highQuality = useStore((s) => s.stats.fps === 0 || s.stats.fps > 40)
   return (
     <>
-      <hemisphereLight args={[dusk ? '#4a5a78' : '#fbf8f2', dusk ? '#14161a' : '#b2aca3', dusk ? 0.55 : 1.25]} />
+      <hemisphereLight args={['#dfe6f2', '#0b0c0e', dusk ? 0.8 : 1.1]} />
       <directionalLight
         ref={sun}
-        color={dusk ? '#9fb3e0' : '#fff4e6'}
-        intensity={dusk ? 0.45 : 2.3}
-        castShadow
-        shadow-mapSize-width={highQuality ? 4096 : 2048}
-        shadow-mapSize-height={highQuality ? 4096 : 2048}
+        color="#eef2fa"
+        intensity={dusk ? 0.5 : 0.9}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
       />
     </>
-  )
-}
-
-function Effects() {
-  const [radius, setRadius] = useState(30)
-  const enabled = useStore((s) => s.stats.fps === 0 || s.stats.fps > 28)
-  useFrame(() => {
-    const target = THREE.MathUtils.clamp(cameraState.distance * 0.012, 2.5, 60)
-    if (Math.abs(target - radius) / radius > 0.35) setRadius(Math.round(target * 10) / 10)
-  })
-  if (!enabled) return null
-  return (
-    <EffectComposer multisampling={4} enableNormalPass={false}>
-      <N8AO halfRes aoRadius={radius} distanceFalloff={radius * 0.4} intensity={2.4} quality="medium" color="#1a1614" />
-      <Vignette offset={0.35} darkness={0.35} />
-    </EffectComposer>
   )
 }
 
@@ -99,8 +81,9 @@ export default function Scene() {
   const sun = useRef<THREE.DirectionalLight>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [degraded, setDegraded] = useState(false)
-  const hero = useMemo(() => registry?.buildings.find((b) => b.model.kind === 'hero') ?? null, [registry])
-  const heroBins = useMemo(() => hero?.geometry?.parts?.map((p) => p.bin) ?? [], [hero])
+  const selectedId = useStore((s) => s.selectedId)
+  const photoOn = useStore((s) => s.photo && !s.exploded && s.floor === null && !s.inside)
+  const hero = useMemo(() => (selectedId ? registry?.byId.get(selectedId) ?? null : null), [registry, selectedId])
 
   useEffect(() => {
     const c = document.createElement('canvas')
@@ -111,13 +94,14 @@ export default function Scene() {
 
   return (
     <Canvas
-      shadows="percentage"
-      dpr={[1, degraded ? 1.25 : 2]}
+      dpr={[1, degraded ? 1 : 1.5]}
+      performance={{ min: 0.6, debounce: 250 }}
       camera={{ fov: 36, near: 2, far: 40000, position: [0, 15000, 3000] }}
-      gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
-      onCreated={({ gl }) => {
+      gl={{ antialias: true, powerPreference: 'high-performance', stencil: false }}
+      onCreated={({ gl, scene, camera }) => {
+        if (import.meta.env.DEV) Object.assign(window, { __three: { gl, scene, camera } })
         gl.toneMapping = THREE.ACESFilmicToneMapping
-        gl.toneMappingExposure = 1.05
+        gl.toneMappingExposure = 1.0
         gl.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); setFailed('The graphics context was lost. Reload to restore the 3D model.') })
       }}
       onPointerMissed={() => useStore.getState().set({ hoveredId: null })}
@@ -131,14 +115,14 @@ export default function Scene() {
       <Stats />
       <Projector />
       <Suspense fallback={null}>
-        {meta && <Terrain />}
-        {meta && registry && <City heroBins={heroBins} />}
-        {hero && <HeroBuilding building={hero} indoor={INDOOR_404} />}
+        {meta && !photoOn && <Terrain />}
+        {meta && registry && <City visible={!photoOn} />}
+        {__PHOTO_TILES__ && <PhotoTiles visible={photoOn} />}
+        {hero?.geometry && !photoOn && <HeroBuilding key={hero.id} building={hero} />}
         <CampusRegions />
         <Markers />
         <DayRouteLayer />
       </Suspense>
-      <Effects />
     </Canvas>
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStore, type LayerKey } from '../state/store'
+import { useStore } from '../state/store'
 import { CAMPUS_VIEWS, type CampusKey } from '../geo'
 import { StatusChip } from './Status'
 
@@ -17,58 +17,21 @@ export function TopBar() {
   }
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="brand__mark" aria-hidden>道</span>
-        <span className="brand__word">DAO</span>
-        <span className="brand__sub mono">Campus model · NYU</span>
-      </div>
       <nav className="crumbs" aria-label="Location">
         <button className={level === 'city' ? 'is-on' : ''} onClick={() => go('city')}>New York</button>
         {campus && <><i>/</i><button className={level === 'campus' ? 'is-on' : ''} onClick={() => go(campus)}>{CAMPUS_VIEWS[campus].label}</button></>}
         {b && <><i>/</i><span className="is-on">{b.short}</span></>}
       </nav>
-      <TimeControl />
+      <div className="topbar__right"><Bell /><button className="avatar" aria-label="Account" onClick={() => useStore.getState().set({ section: 'account' })}>{(localStorage.getItem('dao.name') || 'N').slice(0, 1).toUpperCase()}</button></div>
     </header>
   )
 }
 
-function TimeControl() {
-  const now = useStore((s) => s.now)
-  const [live, setLive] = useState(true)
-  const hours = now.getHours() + now.getMinutes() / 60
-  return (
-    <div className="clock">
-      <span className="mono clock__day">{now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
-      <input
-        type="range" min={5} max={23.5} step={0.25} value={hours} aria-label="Time of day"
-        onChange={(e) => {
-          const v = Number(e.target.value)
-          const d = new Date(now); d.setHours(Math.floor(v), Math.round((v % 1) * 60), 0, 0)
-          setLive(false)
-          useStore.getState().set({ now: d, dusk: v >= 17.5 || v < 6.5 })
-        }}
-      />
-      <span className="mono clock__time">{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
-      <button className={`chiplet${live ? ' is-on' : ''}`} onClick={() => { setLive(true); useStore.getState().set({ now: new Date() }) }}>Live</button>
-    </div>
-  )
-}
-
-const LAYERS: { key: LayerKey; label: string; note: string }[] = [
-  { key: 'labels', label: 'Building labels', note: 'NYU registry' },
-  { key: 'status', label: 'Open status', note: 'verified hours' },
-  { key: 'congestion', label: 'Congestion', note: 'simulated' },
-  { key: 'routes', label: 'Day route', note: 'street network' },
-  { key: 'lots', label: 'NYU-owned lots', note: 'MapPLUTO' },
-]
 
 export function Dock() {
   const level = useStore((s) => s.level)
   const campus = useStore((s) => s.campus)
-  const iso = useStore((s) => s.iso)
-  const dusk = useStore((s) => s.dusk)
-  const layers = useStore((s) => s.layers)
-  const [open, setOpen] = useState(false)
+  const photo = useStore((s) => s.photo)
   const go = (k: 'city' | CampusKey) => {
     const s = useStore.getState()
     s.select(null)
@@ -78,30 +41,12 @@ export function Dock() {
   return (
     <div className="dock" role="toolbar" aria-label="View">
       <div className="dock__group">
-        <button className={`dock__btn${level === 'city' ? ' is-on' : ''}`} onClick={() => go('city')}><span className="mono">00</span>City</button>
-        <button className={`dock__btn${campus === 'manhattan' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('manhattan')}><span className="mono">A</span>Washington Sq</button>
-        <button className={`dock__btn${campus === 'brooklyn' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('brooklyn')}><span className="mono">B</span>Brooklyn</button>
+        <button className={`dock__btn${level === 'city' ? ' is-on' : ''}`} onClick={() => go('city')}>New York</button>
+        <button className={`dock__btn${campus === 'manhattan' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('manhattan')}>Manhattan</button>
+        <button className={`dock__btn${campus === 'brooklyn' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('brooklyn')}>Brooklyn</button>
       </div>
       <div className="dock__group">
-        <button className="dock__btn" onClick={() => useStore.getState().select('404-fitness')}><span className="mono violet">★</span>404 Fitness</button>
-      </div>
-      <div className="dock__group">
-        <button className={`dock__btn${iso ? ' is-on' : ''}`} onClick={() => useStore.getState().set({ iso: !iso })} title="Near-orthographic projection">{iso ? 'Isometric' : 'Perspective'}</button>
-        <button className={`dock__btn${dusk ? ' is-on' : ''}`} onClick={() => useStore.getState().set({ dusk: !dusk })}>{dusk ? 'Dusk' : 'Day'}</button>
-        <div className="layers">
-          <button className={`dock__btn${open ? ' is-on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open}>Layers</button>
-          {open && (
-            <div className="layers__menu">
-              {LAYERS.map((l) => (
-                <label key={l.key}>
-                  <input type="checkbox" checked={layers[l.key]} onChange={() => useStore.getState().toggleLayer(l.key)} />
-                  <span>{l.label}</span>
-                  <span className="mono muted">{l.note}</span>
-                </label>
-              ))}
-            </div>
-          )}
-        </div>
+        <button className={`dock__btn${photo ? ' is-on' : ''}`} disabled={!__PHOTO_TILES__} onClick={() => useStore.getState().set({ photo: !photo })}>{photo ? 'Photoreal' : 'Massing'}</button>
       </div>
     </div>
   )
@@ -145,6 +90,39 @@ export function PerfHud() {
       <span>{stats.calls} calls</span>
       <span>{stats.tiles} tiles</span>
       <span>{stats.geometries} geos</span>
+    </div>
+  )
+}
+
+function Bell() {
+  const events = useStore((s) => s.events)
+  const registry = useStore((s) => s.registry)
+  const [open, setOpen] = useState(false)
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem('dao.seenEvents') ?? 0))
+  const upcoming = events.filter((e) => e.end >= new Date().toISOString()).sort((a, b) => a.start.localeCompare(b.start))
+  const unread = Math.max(0, Math.min(upcoming.length, upcoming.length - seen))
+  return (
+    <div className="bell">
+      <button className="icon-square" aria-label={`Notifications${unread ? `, ${unread} new` : ''}`} aria-expanded={open} onClick={() => { setOpen(!open); setSeen(upcoming.length); localStorage.setItem('dao.seenEvents', String(upcoming.length)) }}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden><path d="M8 2a4 4 0 0 0-4 4v3l-1.5 2.5h11L12 9V6a4 4 0 0 0-4-4zM6.5 13.5a1.5 1.5 0 0 0 3 0" /></svg>
+        {unread > 0 && <span className="bell__dot" />}
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <p className="menu__title">Upcoming on campus</p>
+          {upcoming.slice(0, 6).map((e) => {
+            const b = e.facility_id ? registry?.byFacilityId.get(e.facility_id) : null
+            return (
+              <button key={e.id} className="menu__item" role="menuitem" onClick={() => { setOpen(false); if (b) useStore.getState().select(b.id) }}>
+                <span>{e.title}</span>
+                <span className="muted num">{new Date(e.start).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} · {b?.short ?? 'TBA'}</span>
+              </button>
+            )
+          })}
+          {!upcoming.length && <p className="note">Nothing coming up.</p>}
+          <button className="menu__footer" onClick={() => { setOpen(false); useStore.getState().set({ section: 'events' }) }}>See all events</button>
+        </div>
+      )}
     </div>
   )
 }
