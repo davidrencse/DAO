@@ -29,6 +29,7 @@ from .intent import interpret_schedule
 from .learning import PreferenceTrainer, apply_feedback, evaluate_preferences, training_examples
 from .maps import GoogleMaps, MapsUnavailable
 from .optimizer import optimize, schedule_diff
+from .plan_chat import BuildingPreferences, ChatPlanRequest, chat_replan
 from .planning import DayPlanner, PlanMessage, plan_day
 from .reservations import LibCal, confirm, prepare
 from .schemas import ActivityRequest, ClassImport, ConfirmReservation, DayRequest, FeedbackIn, Interval, ObservationIn, Preferences, PrepareReservation, QuickPlanRequest, ReplanRequest, SimulateClosureRequest, Strict, TravelRequest
@@ -372,6 +373,18 @@ def create_app(settings=None):
         session.commit()
         return body
 
+    @app.patch(prefix+'/students/{student_id}/preferences/buildings',dependencies=public)
+    def update_buildings(student_id:str,body:BuildingPreferences,session:DB,x_student_token:str|None=Header(default=None)):
+        student=get_student(student_id,session,x_student_token)
+        for kind, ids in [('library',body.preferred_study_locations),('gym',body.preferred_gym_locations)]:
+            allowed=set(session.scalars(select(Entity.id).where(Entity.university_id==student.university_id,Entity.kind==kind,Entity.id.in_(ids))))
+            if len(ids)!=len(allowed):
+                raise ValueError(f'Choose distinct campus {kind} facilities')
+        student.preferences={**student.preferences,**body.model_dump()}
+        student.updated_at=stamp()
+        session.commit()
+        return body
+
     @app.post(prefix+'/students/{student_id}/classes/import',dependencies=public)
     def classes_import(student_id:str,body:ClassImport,session:DB,x_student_token:str|None=Header(default=None)):
         return import_classes(session,get_student(student_id,session,x_student_token),body)
@@ -476,6 +489,10 @@ def create_app(settings=None):
         result=await optimize(session,student,day,maps)
         return {**result,'date':str(body.date),'quick_plan':{'todoist':todoist,'selected':len(chosen),'remaining':len(tasks)-len(chosen)}}
 
+    @app.post(prefix+'/students/{student_id}/schedules/chat',dependencies=public)
+    async def schedule_chat(student_id:str,body:ChatPlanRequest,session:DB,x_student_token:str|None=Header(default=None)):
+        return await chat_replan(session,get_student(student_id,session,x_student_token),body,maps)
+
     @app.post(prefix+'/students/{student_id}/schedules/simulate-closure',dependencies=public)
     async def simulate_closure(student_id:str,body:SimulateClosureRequest,session:DB,x_student_token:str|None=Header(default=None)):
         student=get_student(student_id,session,x_student_token)
@@ -492,7 +509,7 @@ def create_app(settings=None):
         start=datetime.fromisoformat(target['start'])
         end=datetime.fromisoformat(target['end'])+timedelta(minutes=15)
         request=DayRequest.model_validate(old['request']).model_copy(update={'alternatives':1})
-        result=await optimize(session,student,request,maps,previous,closure=(facility.id,start,end))
+        result=await optimize(session,student,request,maps,previous,closure=(facility.id,start,end),skipped=old.get('skipped_commitments',[]))
         differences=schedule_diff(previous,result['alternatives'][0]) if result['alternatives'] else []
         return {**result,'date':str(body.date),'simulation':{'facility':facility.name,'start':start.isoformat(),'end':end.isoformat(),'target':target['title']},'differences':differences}
 
@@ -501,7 +518,7 @@ def create_app(settings=None):
         student=get_student(student_id,session,x_student_token)
         old=schedule_for(session,student,body.day.date,body.previous_schedule_id,body.previous_alternative_index)
         previous=old['alternatives'][body.previous_alternative_index]
-        result=await optimize(session,student,body.day,maps,previous)
+        result=await optimize(session,student,body.day,maps,previous,skipped=old.get('skipped_commitments',[]))
         differences=schedule_diff(previous,result['alternatives'][0]) if result['alternatives'] else []
         return {**result,'previous_schedule_id':old['id'],'reasons':body.reasons,'differences':differences}
 

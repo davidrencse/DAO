@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useStore } from '../state/store'
 import { walkMinutes } from '../geo'
-import { choosePlan, live, replanDay } from '../data/api'
+import { changePlanInChat, choosePlan, live, previewClosure, replanDay } from '../data/api'
+import type { ScheduleResult } from '../data/types'
 import { readChosen, readGoals, writeChosen } from '../data/goals'
 
 const KIND: Record<string, string> = { class: 'Class', meeting: 'Meeting', personal: 'Personal', study: 'Study', gym: 'Gym', meal: 'Meal', event: 'Event', lab: 'Lab', break: 'Break' }
@@ -20,6 +21,9 @@ export default function SchedulePanel() {
   const [playing, setPlaying] = useState(false)
   const [saving, setSaving] = useState(false)
   const [reason, setReason] = useState('')
+  const [chat, setChat] = useState('')
+  const [reply, setReply] = useState('')
+  const original = useRef<{ data: ScheduleResult; index: number } | null>(null)
   const [proposal, setProposal] = useState<{ result: import('../data/types').ScheduleResult; changes: string[] } | null>(null)
   const timer = useRef<number | null>(null)
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
@@ -30,7 +34,8 @@ export default function SchedulePanel() {
   const acts = alt?.activities ?? []
   const legFor = (fromId: string) => dayRoute?.legs.findIndex((l) => l.from === fromId) ?? -1
   const backendLeg = (fromId: string) => alt?.travel.find((l) => l.from_activity_id === fromId)
-  const nowIso = new Date().toISOString()
+  const now = Date.now()
+  const livePlan = schedule.data.status === 'feasible' && !demo && !schedule.data.simulation && schedule.data.student_id !== 'local'
   const chosen = (plan?.kind === 'plan' && !demo ? plan.chosen : null) ?? readChosen(schedule.data.date, schedule.data.id)
 
   const play = () => {
@@ -54,18 +59,22 @@ export default function SchedulePanel() {
   const choose = async () => {
     if (!schedule) return
     setSaving(true)
-    writeChosen(schedule.data.date, schedule.data.id, alternative)
-    if (live('dailyPlans')) await choosePlan(schedule.data.date, schedule.data.id, alternative).catch(() => false)
-    setSaving(false)
-    const s = useStore.getState()
-    s.set({ plan: { kind: 'plan', result: schedule, chosen: alternative } })
+    try {
+      if (livePlan && !await choosePlan(schedule.data.date, schedule.data.id, alternative)) throw new Error('Backend could not save this plan.')
+      writeChosen(schedule.data.date, schedule.data.id, alternative)
+      useStore.getState().set({ plan: { kind: 'plan', result: schedule, chosen: alternative } })
+    } catch (error) { setReply(String(error)) }
+    finally { setSaving(false) }
   }
 
   const replan = async () => {
     if (!schedule || !reason) return
     setSaving(true)
     const before = schedule.data.alternatives[chosen ?? alternative]?.activities ?? []
-    const next = await replanDay(schedule.data.date, readGoals(schedule.data.date), schedule.data.id, [reason])
+    let next: ScheduleResult
+    try { next = await replanDay(schedule.data, readGoals(schedule.data.date), chosen ?? alternative, [reason]) }
+    catch (error) { setReply(String(error)); setSaving(false); return }
+    if (next.status !== 'feasible') { setReply('No revised plan fits. Your current plan is unchanged.'); setSaving(false); return }
     const after = next.alternatives[0]?.activities ?? []
     const byId = new Map(before.map((a) => [a.id, a]))
     const changes = after.flatMap((a) => {
@@ -86,6 +95,35 @@ export default function SchedulePanel() {
     setProposal(null); setReason('')
   }
 
+  function showDraft(data: ScheduleResult, index = 0) {
+    const result = { data, status: data.status === 'feasible' ? 'predicted' as const : 'unavailable' as const, source: data.simulation ? 'Closure simulation' : 'DAO planner' }
+    useStore.getState().set({ schedule: result, plan: { kind: 'plan', result, chosen: null }, alternative: index, activeActivity: null })
+  }
+
+  async function submitChat(event: FormEvent) {
+    event.preventDefault()
+    if (!schedule || !livePlan || !chat.trim()) return
+    setSaving(true); setReply('Rebuilding your day…')
+    try {
+      const response = await changePlanInChat(schedule.data.date, schedule.data.id, alternative, chat.trim())
+      setReply(response.message)
+      if (response.schedule) { showDraft(response.schedule); setChat('') }
+    } catch (error) { setReply(String((error as { body?: { detail?: string } }).body?.detail ?? error)) }
+    finally { setSaving(false) }
+  }
+
+  async function simulate() {
+    if (!schedule) return
+    setSaving(true); setReply('Simulating closure…')
+    try {
+      const next = await previewClosure(schedule.data.date, schedule.data.id, alternative)
+      original.current = { data: schedule.data, index: alternative }
+      showDraft(next)
+      setReply('Simulation only. Your saved plan is unchanged.')
+    } catch (error) { setReply(String((error as { body?: { detail?: string } }).body?.detail ?? error)) }
+    finally { setSaving(false) }
+  }
+
   return (
     <div className="sp">
       {open && (
@@ -101,6 +139,8 @@ export default function SchedulePanel() {
           {schedule.data.status !== 'feasible' && (
             <div className="sp__empty"><p className="sp__empty-title">No feasible plan</p>{(schedule.data.explanations as { code?: string; detail?: string }[]).map((x, i) => <p key={i} className="note">{x.code}: {x.detail}</p>)}</div>
           )}
+          {schedule.data.quick_plan && <p className="note" role="status">{schedule.data.quick_plan.todoist.status === 'refreshed' ? `Todoist refreshed · ${schedule.data.quick_plan.todoist.imported} open` : schedule.data.quick_plan.todoist.status === 'cached' ? 'Using last Todoist sync' : 'Using DAO tasks'}</p>}
+          {schedule.data.simulation && <p className="note">Simulation: {schedule.data.simulation.facility} closed {t(schedule.data.simulation.start)}–{t(schedule.data.simulation.end)}.</p>}
           <ol className="timeline">
             {acts.map((a) => {
               const b = registry.byFacilityId.get(a.facility_id)
@@ -112,7 +152,7 @@ export default function SchedulePanel() {
               const mins = secs != null ? secs / 60 : meters ? walkMinutes(meters) : null
               const occ = a.forecast?.mean
               return (
-                <li key={a.id} className={`${a.end < nowIso ? 'is-past' : ''}${a.start <= nowIso && a.end > nowIso ? ' is-now' : ''}${active === a.id || (b && selectedId === b.id) ? ' is-active' : ''}`}>
+                <li key={a.id} className={`${Date.parse(a.end) <= now ? 'is-past' : ''}${Date.parse(a.start) <= now && Date.parse(a.end) > now ? ' is-now' : ''}${active === a.id || (b && selectedId === b.id) ? ' is-active' : ''}`}>
                   <button className="act" onClick={() => { const s = useStore.getState(); s.set({ activeActivity: a.id }); if (b) s.select(b.id) }}>
                     <span className="act__time num">{t(a.start)}<br /><span className="muted">{t(a.end)}</span></span>
                     <span className={`act__bar${a.fixed ? ' is-fixed' : ''}`} />
@@ -122,6 +162,8 @@ export default function SchedulePanel() {
                         <span>{KIND[a.kind] ?? a.kind}</span>
                         <span>{b?.short ?? (a as { location?: string }).location ?? 'Location unresolved'}</span>
                         <span className="muted">{a.fixed ? 'Fixed' : 'Suggested'}</span>
+                        {a.estimated_minutes != null && <span>{a.estimated_minutes} min assumed</span>}
+                        {a.late && <span>Past due</span>}
                         {occ != null && a.forecast?.unit === 'fraction' && <span className="num">{Math.round(occ * 100)}% <span className="muted">{a.forecast.status}</span></span>}
                       </span>
                     </span>
@@ -141,8 +183,13 @@ export default function SchedulePanel() {
             {alt?.explanation && <p>{alt.explanation.objective}</p>}
             {alt?.explanation.omitted_activities.length ? <p className="note">Not placed: {alt.explanation.omitted_activities.join(', ')}</p> : null}
           </div>
+          {schedule.data.differences?.length ? <div className="why"><strong>What changed</strong>{schedule.data.differences.map(d => <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.after && d.change !== 'removed' ? ` · ${t(d.after.start)}` : ''}</p>)}</div> : null}
+          {reply && <p className="note" role="status">{reply}</p>}
+          {livePlan && live('planChat') && <form className="replan" onSubmit={submitChat}><label><span>Ask DAO to change this day</span><input value={chat} onChange={e => setChat(e.target.value)} maxLength={1000} placeholder="Skip Physics and work out after 5pm" /></label><button className="btn" disabled={saving || !chat.trim()}>Send</button></form>}
+          {livePlan && live('closurePreview') && acts.some(a => !a.fixed && Date.parse(a.start)>now) && <button className="btn" disabled={saving} onClick={simulate}>Simulate closure</button>}
+          {schedule.data.simulation && original.current && <button className="btn" onClick={() => { const saved = original.current; if (saved) showDraft(saved.data, saved.index); original.current = null; setReply('') }}>Restore original</button>}
           <div className="sp__foot">
-            <button className="btn btn--primary" disabled={saving || chosen === alternative} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
+            <button className="btn btn--primary" disabled={saving || chosen === alternative || schedule.data.status !== 'feasible' || demo || !!schedule.data.simulation} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
           </div>
           <div className="replan">
             <label><span>Something changed?</span>
@@ -156,7 +203,7 @@ export default function SchedulePanel() {
                 <option value="student_change">My plans changed</option>
               </select>
             </label>
-            <button className="btn" disabled={!reason || saving} onClick={replan}>Replan</button>
+            <button className="btn" disabled={!reason || saving || !!schedule.data.simulation || schedule.data.status !== 'feasible' || demo} onClick={replan}>Replan</button>
           </div>
           {proposal && (
             <div className="proposal">

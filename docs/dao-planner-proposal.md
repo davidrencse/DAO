@@ -80,4 +80,6 @@ The server loads commitments; the browser doesn't resubmit them. Selected tasks 
 
 **Two-click demo:** Set up a class and Todoist project, and pick a date with known campus hours. Click **Plan my day** (`POST /schedules/quick-plan`) to refresh Todoist and plan up to four soonest-due tasks plus a workout. Tasks without saved effort use a labeled 45-minute assumption. Click **Simulate closure** (`POST /schedules/simulate-closure`) to temporarily close the site of an upcoming flexible block and see what the solver moves. The simulation is a preview: it doesn't write a real closure, change Todoist, or replace the saved plan. **Restore original** returns to the first plan.
 
-**Not in v1:** Two-way calendar/task sync, background replanning, automatic bookings, or week-wide optimization. Chat can sit on top of this contract later; it isn't required to plan a day.
+**Day edits:** `PATCH /preferences/buildings` saves validated, soft library/gym preferences. `POST /schedules/chat` revises a chosen draft alternative from plain language, e.g. “Skip Physics and work out after 5pm.” An explicit skip omits only that class occurrence from the revised draft; it never edits the imported calendar. Ambiguous class requests ask for clarification. This path uses the local parser and solver, not an external model.
+
+**Not in v1:** Two-way calendar/task sync, background replanning, automatic bookings, or week-wide optimization. Todoist supplies tasks; import calendar commitments separately from `.ics`.
