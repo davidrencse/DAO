@@ -192,11 +192,24 @@ export default function SchedulePanel() {
           </div>
           {schedule.data.differences?.length ? <div className="why"><strong>What changed</strong>{schedule.data.differences.map(d => <p key={d.activity_id}>{d.after?.title ?? d.before?.title}: {d.change}{d.after && d.change !== 'removed' ? ` · ${t(d.after.start)}` : ''}</p>)}</div> : null}
           {reply && <p className="note" role="status">{reply}</p>}
-          {livePlan && live('planChat') && <form className="replan" onSubmit={submitChat}><label><span>Ask DAO to change this day</span><input value={chat} onChange={e => setChat(e.target.value)} maxLength={1000} placeholder="Skip Physics and work out after 5pm" /></label><button className="btn" disabled={saving || !chat.trim()}>Send</button></form>}
-          {livePlan && live('closurePreview') && acts.some(a => !a.fixed && Date.parse(a.start)>now) && <button className="btn" disabled={saving} onClick={simulate}>Simulate closure</button>}
-          {schedule.data.simulation && original.current && <button className="btn" onClick={() => { const saved = original.current; if (saved) showDraft(saved.data, saved.index); original.current = null; setReply('') }}>Restore original</button>}
-          <div className="sp__foot">
-            <button className="btn btn--primary" disabled={saving || chosen === alternative || schedule.data.status !== 'feasible' || demo || !!schedule.data.simulation} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
+          <div className="sp__actions">
+            {livePlan && live('planChat') && (
+              <form className="ask" onSubmit={submitChat}>
+                <label htmlFor="ask-dao">Ask DAO to change this day</label>
+                <div className="ask__field">
+                  <input id="ask-dao" value={chat} onChange={e => setChat(e.target.value)} maxLength={1000} placeholder="Skip Physics and work out after 5pm" />
+                  <button aria-label="Send" disabled={saving || !chat.trim()}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M3 8h10M9 4l4 4-4 4" /></svg></button>
+                </div>
+              </form>
+            )}
+            <button className="btn btn--primary sp__use" disabled={saving || chosen === alternative || schedule.data.status !== 'feasible' || demo || !!schedule.data.simulation} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
+            <div className="sp__row">
+              <button className="btn" disabled={!acts.length} onClick={() => exportIcs(schedule.data.date, acts, registry)}>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M8 2v8M5 7l3 3 3-3M2.5 11v2.5h11V11" /></svg>Export .ics
+              </button>
+              {livePlan && live('closurePreview') && acts.some(a => !a.fixed && Date.parse(a.start) > now) && <button className="btn" disabled={saving} onClick={simulate}>Simulate closure</button>}
+              {schedule.data.simulation && original.current && <button className="btn" onClick={() => { const saved = original.current; if (saved) showDraft(saved.data, saved.index); original.current = null; setReply('') }}>Restore original</button>}
+            </div>
           </div>
           <div className="replan">
             <label><span>Something changed?</span>
@@ -219,10 +232,23 @@ export default function SchedulePanel() {
               <div className="actions"><button className="btn btn--primary" onClick={accept} disabled={!proposal.changes.length}>Accept</button><button className="btn" onClick={() => setProposal(null)}>Keep current</button></div>
             </div>
           )}
-          <div>
-          </div>
         </>
       )}
     </div>
   )
+}
+
+function exportIcs(date: string, acts: import('../data/types').ScheduledActivity[], registry: import('../data/registry').Registry) {
+  const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/[,;]/g, (m) => '\\' + m).replace(/\n/g, '\\n')
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DAO//Campus planner//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:DAO plan ' + date]
+  for (const a of acts) {
+    const b = registry.byFacilityId.get(a.facility_id)
+    lines.push('BEGIN:VEVENT', `UID:${a.id.replace(/[^A-Za-z0-9-]/g, '')}-${date}@dao`, `DTSTAMP:${stamp(new Date().toISOString())}`, `DTSTART:${stamp(a.start)}`, `DTEND:${stamp(a.end)}`, `SUMMARY:${esc(a.title)}`, ...(b ? [`LOCATION:${esc(b.name + ', ' + b.address)}`] : []), `DESCRIPTION:${esc(a.fixed ? 'Class' : 'Planned with DAO')}`, 'END:VEVENT')
+  }
+  lines.push('END:VCALENDAR')
+  const url = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar' }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: `dao-plan-${date}.ics` })
+  document.body.appendChild(link); link.click(); link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
