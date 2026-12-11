@@ -3,6 +3,8 @@ import hashlib
 import hmac
 import json
 import secrets
+
+import httpx
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
@@ -161,7 +163,7 @@ def create_app(settings=None):
     async def conflict(request,error):
         return JSONResponse(status_code=409,content={'error':'conflict','detail':'A record with this identifier already exists; retry the idempotent request'})
 
-    @app.exception_handler(__import__('httpx').HTTPError)
+    @app.exception_handler(httpx.HTTPError)
     async def external_unavailable(request,error):
         return JSONResponse(status_code=503,content={'status':'unavailable','detail':'External provider request failed'})
 

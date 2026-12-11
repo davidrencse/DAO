@@ -8,3 +8,5 @@ data/*
 *.egg-info/
 graphify-out/
 .playwright/
+web/.cache/
+web/public/data/
