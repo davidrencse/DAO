@@ -267,10 +267,13 @@ async function main() {
     const sideB = crossings.filter((p) => Math.hypot(p[0] - b[0], p[1] - b[1]) < best / 2)
     const mean = (ps) => [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]
     const [ma, mb] = [mean(sideA), mean(sideB)]
-    const inset = name.startsWith('Brooklyn') ? 0.1 : 0.06
+    const span = name.startsWith('Brooklyn') ? 486 : name.startsWith('Manhattan') ? 448 : 488
     const height = name.startsWith('Brooklyn') ? 84 : name.startsWith('Manhattan') ? 98 : 102
-    const at = (t) => [ma[0] + (mb[0] - ma[0]) * t, ma[1] + (mb[1] - ma[1]) * t]
-    const [ta, tb] = [at(inset), at(1 - inset)]
+    const mid = [(ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2]
+    const len = Math.hypot(mb[0] - ma[0], mb[1] - ma[1])
+    const dir = [(mb[0] - ma[0]) / len, (mb[1] - ma[1]) / len]
+    const ta = [mid[0] - dir[0] * span / 2, mid[1] - dir[1] * span / 2]
+    const tb = [mid[0] + dir[0] * span / 2, mid[1] + dir[1] * span / 2]
     towers.push({ name, a: [q(ta[0]), q(ta[1])], b: [q(tb[0]), q(tb[1])], h: height, deck: 41 })
   }
 
