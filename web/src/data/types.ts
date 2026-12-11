@@ -114,4 +114,8 @@ export type CampusEvent = {
   facility_id: string | null
   category: string
   source_url?: string
+  location?: string
+  lat?: number
+  lon?: number
+  source?: string
 }

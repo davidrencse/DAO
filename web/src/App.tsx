@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import Scene from './scene/Scene'
 import { useStore } from './state/store'
 import { loadRegistry } from './data/registry'
-import { getForecast, getPersonalPlan, probeBackend } from './data/api'
+import { getEvents, getForecast, getPersonalPlan, probeBackend } from './data/api'
 import { routeBetween } from './data/walk'
 import { nyParts } from './data/hours'
 import BuildingPanel from './ui/BuildingPanel'
-import Sidebar from './ui/Sidebar'
+import Sidebar, { EventToast } from './ui/Sidebar'
 import { InspectCard, NavWidget } from './ui/MapControls'
 import Labels from './ui/Labels'
+import Search from './ui/Search'
 import { Dock, PerfHud, TopBar } from './ui/Chrome'
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
   const alternative = useStore((s) => s.alternative)
   const selectedId = useStore((s) => s.selectedId)
   const dusk = useStore((s) => s.dusk)
+  const colOpen = useStore((s) => s.colOpen)
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
 
@@ -30,6 +32,8 @@ export default function App() {
 
   useEffect(() => {
     if (!registry) return
+    Object.assign(window, { __daoIds: Object.fromEntries(registry.buildings.filter((b) => b.facilityId).map((b) => [b.id, b.facilityId!])) })
+    getEvents().then((events) => useStore.getState().set({ events }))
     getPersonalPlan(nyParts(new Date()).iso).then((plan) => {
       const s = useStore.getState()
       if (s.demo) return
@@ -59,12 +63,14 @@ export default function App() {
   }, [schedule, alternative, registry])
 
   return (
-    <div className={`app${dusk ? ' is-dusk' : ''}`}>
+    <div className={`app${dusk ? ' is-dusk' : ''}${selectedId ? ' has-panel' : ''}${colOpen ? ' has-col' : ''}`}>
       <div className="stage"><Scene /></div>
       <Labels />
       <InspectCard />
       <TopBar />
       <Sidebar />
+      <Search />
+      <EventToast />
       {selectedId && <BuildingPanel key={selectedId} />}
       <Dock />
       <NavWidget />

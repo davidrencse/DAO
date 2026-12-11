@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
 import * as THREE from 'three'
-import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh'
+import { cityRaycast } from './cityPicking'
 import { useStore } from '../state/store'
 import { cameraState } from './cameraState'
 import { makeCityMaterial, type CityUniforms } from './cityMaterial'
@@ -24,7 +24,7 @@ type Tile = {
   centers: Float32Array
   cx: number
   cz: number
-  bvh: boolean
+  bytes: number
 }
 
 export const tileIndex = new Map<number, { key: string; idx: number; x: number; z: number; h: number }>()
@@ -68,6 +68,16 @@ function disposeTile(t: Tile) {
   t.solid.customDepthMaterial?.dispose()
 }
 
+function bufferBytes(value: unknown, seen = new Set<ArrayBufferLike>()): number {
+  if (ArrayBuffer.isView(value)) {
+    if (seen.has(value.buffer)) return 0
+    seen.add(value.buffer)
+    return value.buffer.byteLength
+  }
+  if (!value || typeof value !== 'object') return 0
+  return Object.values(value).reduce((sum, child) => sum + bufferBytes(child, seen), 0)
+}
+
 export const edgeMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false })
 
 export default function City({ visible = true }: { visible?: boolean }) {
@@ -76,13 +86,41 @@ export default function City({ visible = true }: { visible?: boolean }) {
   const selectedId = useStore((s) => s.selectedId)
   const group = useRef<THREE.Group>(null!)
   const tiles = useRef(new Map<string, Tile>())
+  const tileCache = useRef(new Map<string, Tile>())
+  const cacheBytes = useRef(0)
   const pending = useRef(new Map<string, 0 | 1>())
-  const workers = useMemo(() => Array.from({ length: Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)) }, () => new CityWorker()), [])
+  const workers = useRef<Worker[]>([])
   const rr = useRef(0)
   const lastCheck = useRef(0)
+  const lastTarget = useRef(new THREE.Vector3())
+  const hasTarget = useRef(false)
   const inbox = useRef<TileBuffers[]>([])
   const ingestRef = useRef<((t: TileBuffers) => void) | null>(null)
   const registryBins = useMemo(() => (registry ? [...registry.byBin.keys()] : []), [registry])
+
+  const indexTile = (t: Tile) => t.bins.forEach((bin, idx) => tileIndex.set(bin, { key: t.key, idx, x: t.centers[idx * 2], z: t.centers[idx * 2 + 1], h: t.heights[idx] }))
+  const unindexTile = (t: Tile) => t.bins.forEach((bin) => { if (tileIndex.get(bin)?.key === t.key) tileIndex.delete(bin) })
+  const forgetTile = (t: Tile) => {
+    if (tiles.current.has(t.key)) return
+    unindexTile(t)
+  }
+  const rememberTile = (t: Tile) => {
+    const cacheKey = `${t.key}:${t.lod}`
+    const previous = tileCache.current.get(cacheKey)
+    if (previous) { cacheBytes.current -= previous.bytes; disposeTile(previous) }
+    if (t.bytes > 12 * 1024 * 1024) { disposeTile(t); forgetTile(t); return }
+    tileCache.current.delete(cacheKey)
+    tileCache.current.set(cacheKey, t)
+    cacheBytes.current += t.bytes
+    while (tileCache.current.size > 8 || cacheBytes.current > 48 * 1024 * 1024) {
+      const oldestKey = tileCache.current.keys().next().value!
+      const oldest = tileCache.current.get(oldestKey)!
+      tileCache.current.delete(oldestKey)
+      cacheBytes.current -= oldest.bytes
+      disposeTile(oldest)
+      forgetTile(oldest)
+    }
+  }
 
 
   useEffect(() => {
@@ -104,7 +142,7 @@ export default function City({ visible = true }: { visible?: boolean }) {
       if (pending.current.get(t.key) !== t.lod) return
       pending.current.delete(t.key)
       const old = tiles.current.get(t.key)
-      if (old) { group.current.remove(old.group); disposeTile(old) }
+      if (old) { group.current.remove(old.group); rememberTile(old) }
       const geo = new THREE.BufferGeometry()
       geo.setAttribute('position', new THREE.BufferAttribute(t.position, 3))
       geo.setAttribute('normal', new THREE.BufferAttribute(t.normal, 3, true))
@@ -112,10 +150,12 @@ export default function City({ visible = true }: { visible?: boolean }) {
       geo.setAttribute('bid', new THREE.BufferAttribute(t.bid, 1))
       geo.setIndex(new THREE.BufferAttribute(t.index, 1))
       geo.computeBoundingSphere()
+      geo.computeBoundingBox()
       const solidGeo = new THREE.BufferGeometry()
       for (const name of ['position', 'normal', 'facade', 'bid']) solidGeo.setAttribute(name, geo.getAttribute(name))
       solidGeo.setIndex(new THREE.BufferAttribute(t.nyuIndex, 1))
       solidGeo.boundingSphere = geo.boundingSphere
+      solidGeo.boundingBox = geo.boundingBox
       const opaque = makeCityMaterial(false)
       const local = opaque.local
       const ghost = makeCityMaterial(true, local)
@@ -152,34 +192,36 @@ export default function City({ visible = true }: { visible?: boolean }) {
       }
       const [tx, tz] = t.key.split('_').map(Number)
       const size = meta!.tileSize
-      const tile: Tile = { key: t.key, lod: t.lod, group: tileGroup, mesh, solid, lines, edgeEnds: t.edgeEnds, local, ends: t.ends, heights: t.heights, bins: t.bins, years: t.years, centers: t.centers, cx: (tx + 0.5) * size, cz: (tz + 0.5) * size, bvh: false }
-      if (old) old.bins.forEach((bin) => { if (tileIndex.get(bin)?.key === t.key) tileIndex.delete(bin) })
+      const tile: Tile = { key: t.key, lod: t.lod, group: tileGroup, mesh, solid, lines, edgeEnds: t.edgeEnds, local, ends: t.ends, heights: t.heights, bins: t.bins, years: t.years, centers: t.centers, cx: (tx + 0.5) * size, cz: (tz + 0.5) * size, bytes: bufferBytes(t) }
+      if (old) unindexTile(old)
       t.bins.forEach((bin, idx) => tileIndex.set(bin, { key: t.key, idx, x: t.centers[idx * 2], z: t.centers[idx * 2 + 1], h: t.heights[idx] }))
       applyHide(tile)
-      mesh.raycast = function (raycaster, intersects) {
-        if (!tile.bvh) { computeBoundsTree.call(geo); tile.bvh = true }
-        acceleratedRaycast.call(this, raycaster, intersects)
-      }
+      mesh.raycast = cityRaycast
       if (t.nyuIndex.length) {
-        let solidBvh = false
-        solid.raycast = function (raycaster, intersects) {
-          if (!solidBvh) { computeBoundsTree.call(solidGeo); solidBvh = true }
-          acceleratedRaycast.call(this, raycaster, intersects)
-        }
+        solid.raycast = cityRaycast
       } else solid.raycast = () => {}
       tiles.current.set(t.key, tile)
       group.current.add(tileGroup)
     }
     ingestRef.current = ingest
-    workers.forEach((w) => w.addEventListener('message', onMessage))
-    return () => workers.forEach((w) => w.removeEventListener('message', onMessage))
-  }, [workers, meta])
-
-  useEffect(() => () => {
-    workers.forEach((w) => w.terminate())
-    tiles.current.forEach(disposeTile)
-    tiles.current.clear()
-  }, [workers])
+    const pool = Array.from({ length: Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)) }, () => new CityWorker())
+    workers.current = pool
+    pool.forEach((w) => w.addEventListener('message', onMessage))
+    const root = group.current
+    return () => {
+      pool.forEach((w) => { w.removeEventListener('message', onMessage); w.terminate() })
+      workers.current = []
+      ingestRef.current = null
+      inbox.current.length = 0
+      pending.current.clear()
+      tiles.current.forEach((t) => { root.remove(t.group); disposeTile(t) })
+      tiles.current.clear()
+      tileCache.current.forEach(disposeTile)
+      tileCache.current.clear()
+      cacheBytes.current = 0
+      tileIndex.clear()
+    }
+  }, [meta])
 
   useFrame((state) => {
     if (group.current) group.current.visible = visible
@@ -202,11 +244,24 @@ export default function City({ visible = true }: { visible?: boolean }) {
       t.local.uSelected.value = s && s.key === t.key ? s.idx : -1
       t.local.uHover.value = h && h.key === t.key ? h.idx : -1
     }
-    if (now - lastCheck.current < 0.25) return
+    if (now - lastCheck.current < 0.08) return
     lastCheck.current = now
     const target = cameraState.target
-    const radius = Math.min(Math.max(1400, cameraState.distance * 2.2), 24000)
-    const fullRadius = Math.max(2200, Math.min(cameraState.distance * 0.75, 4500))
+    if (!hasTarget.current) {
+      lastTarget.current.copy(target)
+      hasTarget.current = true
+    }
+    const moveX = target.x - lastTarget.current.x
+    const moveZ = target.z - lastTarget.current.z
+    lastTarget.current.copy(target)
+    const moveLength = Math.hypot(moveX, moveZ)
+    const lead = Math.min(meta.tileSize * 2, moveLength * 0.45)
+    const moveNX = moveLength ? moveX / moveLength : 0
+    const moveNZ = moveLength ? moveZ / moveLength : 0
+    // Keep close-up views focused on nearby tiles: a fixed 2.2 km high-detail
+    // radius needlessly kept dozens of large meshes active while zoomed in.
+    const radius = Math.max(1000, Math.min(cameraState.distance * 1.8, 16000))
+    const fullRadius = Math.max(650, Math.min(cameraState.distance * 0.55, 3500))
     const size = meta.tileSize
     const wanted: [number, string, 0 | 1][] = []
     for (const key in meta.tiles) {
@@ -219,20 +274,44 @@ export default function City({ visible = true }: { visible?: boolean }) {
       if (have?.lod === lod || pending.current.get(key) === lod) continue
       if (lod === 0 && have?.lod === 1 && d < fullRadius * 1.3) continue
       if (lod === 0 && !info.lo && !info.n) continue
-      wanted.push([d, key, lod])
+      const ahead = (tx + 0.5) * size - target.x
+      const forward = (tz + 0.5) * size - target.z
+      wanted.push([d - (ahead * moveNX + forward * moveNZ) * lead, key, lod])
     }
     wanted.sort((a, b) => a[0] - b[0])
-    const budget = Math.max(0, 12 - pending.current.size)
-    for (const [, key, lod] of wanted.slice(0, budget)) {
+    // Workers already parallelize tile generation; a short queue avoids
+    // building a large burst of geometries during rapid camera movement.
+    const budget = Math.max(0, 4 - pending.current.size)
+    let requested = 0
+    for (const [, key, lod] of wanted) {
+      if (requested >= budget) break
+      const cacheKey = `${key}:${lod}`
+      const cached = tileCache.current.get(cacheKey)
+      if (cached) {
+        tileCache.current.delete(cacheKey)
+        cacheBytes.current -= cached.bytes
+        const old = tiles.current.get(key)
+        if (old) {
+          group.current.remove(old.group)
+          tiles.current.delete(key)
+          unindexTile(old)
+          rememberTile(old)
+        }
+        tiles.current.set(key, cached)
+        group.current.add(cached.group)
+        applyHide(cached)
+        indexTile(cached)
+        continue
+      }
       pending.current.set(key, lod)
-      workers[rr.current++ % workers.length].postMessage({ key, url: `/data/tiles/${key}${lod ? '' : '.lo'}.json`, registryBins, lod })
+      workers.current[rr.current++ % workers.current.length].postMessage({ key, url: `/data/tiles/${key}${lod ? '' : '.lo'}.json`, registryBins, lod })
+      requested++
     }
     for (const t of tiles.current.values()) {
       if (Math.hypot(t.cx - target.x, t.cz - target.z) > radius * 1.5) {
         group.current.remove(t.group)
-        disposeTile(t)
-        t.bins.forEach((bin) => { if (tileIndex.get(bin)?.key === t.key) tileIndex.delete(bin) })
         tiles.current.delete(t.key)
+        rememberTile(t)
       }
     }
     const st = useStore.getState()

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../state/store'
 import { walkMinutes } from '../geo'
-import { choosePlan, live } from '../data/api'
+import { choosePlan, live, replanDay } from '../data/api'
+import { readChosen, readGoals, writeChosen } from '../data/goals'
 
 const KIND: Record<string, string> = { class: 'Class', meeting: 'Meeting', personal: 'Personal', study: 'Study', gym: 'Gym', meal: 'Meal', event: 'Event', lab: 'Lab', break: 'Break' }
 const t = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(' ', '').toLowerCase()
@@ -18,6 +19,8 @@ export default function SchedulePanel() {
   const open = true
   const [playing, setPlaying] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [reason, setReason] = useState('')
+  const [proposal, setProposal] = useState<{ result: import('../data/types').ScheduleResult; changes: string[] } | null>(null)
   const timer = useRef<number | null>(null)
   useEffect(() => () => { if (timer.current) clearInterval(timer.current) }, [])
 
@@ -28,7 +31,7 @@ export default function SchedulePanel() {
   const legFor = (fromId: string) => dayRoute?.legs.findIndex((l) => l.from === fromId) ?? -1
   const backendLeg = (fromId: string) => alt?.travel.find((l) => l.from_activity_id === fromId)
   const nowIso = new Date().toISOString()
-  const chosen = plan?.kind === 'plan' && !demo ? plan.chosen : null
+  const chosen = (plan?.kind === 'plan' && !demo ? plan.chosen : null) ?? readChosen(schedule.data.date, schedule.data.id)
 
   const play = () => {
     const s = useStore.getState()
@@ -49,11 +52,38 @@ export default function SchedulePanel() {
   }
 
   const choose = async () => {
-    if (demo || !schedule) return
+    if (!schedule) return
     setSaving(true)
-    const ok = await choosePlan(schedule.data.date, schedule.data.id, alternative).catch(() => false)
+    writeChosen(schedule.data.date, schedule.data.id, alternative)
+    if (live('dailyPlans')) await choosePlan(schedule.data.date, schedule.data.id, alternative).catch(() => false)
     setSaving(false)
-    if (ok) { const s = useStore.getState(); if (s.plan?.kind === 'plan') s.set({ plan: { ...s.plan, chosen: alternative } }) }
+    const s = useStore.getState()
+    s.set({ plan: { kind: 'plan', result: schedule, chosen: alternative } })
+  }
+
+  const replan = async () => {
+    if (!schedule || !reason) return
+    setSaving(true)
+    const before = schedule.data.alternatives[chosen ?? alternative]?.activities ?? []
+    const next = await replanDay(schedule.data.date, readGoals(schedule.data.date), schedule.data.id, [reason])
+    const after = next.alternatives[0]?.activities ?? []
+    const byId = new Map(before.map((a) => [a.id, a]))
+    const changes = after.flatMap((a) => {
+      const b = byId.get(a.id)
+      if (!b) return [`Added ${a.title} at ${t(a.start)}`]
+      if (b.start !== a.start || b.facility_id !== a.facility_id) return [`Moved ${a.title}: ${t(b.start)} → ${t(a.start)}${b.facility_id !== a.facility_id ? ` · ${registry.byFacilityId.get(a.facility_id)?.short ?? 'new place'}` : ''}`]
+      return []
+    })
+    before.forEach((b) => { if (!after.find((a) => a.id === b.id)) changes.push(`Removed ${b.title}`) })
+    setProposal({ result: next, changes })
+    setSaving(false)
+  }
+
+  const accept = () => {
+    if (!proposal) return
+    const s = useStore.getState()
+    s.set({ schedule: { data: proposal.result, status: 'predicted', source: 'DAO planner' }, alternative: 0, plan: { kind: 'plan', result: { data: proposal.result, status: 'predicted', source: 'DAO planner' }, chosen: null } })
+    setProposal(null); setReason('')
   }
 
   return (
@@ -112,7 +142,30 @@ export default function SchedulePanel() {
             {alt?.explanation.omitted_activities.length ? <p className="note">Not placed: {alt.explanation.omitted_activities.join(', ')}</p> : null}
           </div>
           <div className="sp__foot">
-            {live('dailyPlans') && <button className="btn" disabled={saving || chosen === alternative} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} chosen` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>}
+            <button className="btn btn--primary" disabled={saving || chosen === alternative} onClick={choose}>{chosen === alternative ? `Plan ${String.fromCharCode(65 + alternative)} in use` : `Use plan ${String.fromCharCode(65 + alternative)}`}</button>
+          </div>
+          <div className="replan">
+            <label><span>Something changed?</span>
+              <select value={reason} onChange={(e) => setReason(e.target.value)}>
+                <option value="">Choose a reason</option>
+                <option value="closure">A place is closed</option>
+                <option value="congestion">Too crowded</option>
+                <option value="room_change">Room changed</option>
+                <option value="event_cancelled">Event cancelled</option>
+                <option value="transport_delay">Running late</option>
+                <option value="student_change">My plans changed</option>
+              </select>
+            </label>
+            <button className="btn" disabled={!reason || saving} onClick={replan}>Replan</button>
+          </div>
+          {proposal && (
+            <div className="proposal">
+              <strong>Proposed changes</strong>
+              {proposal.changes.length ? <ul>{proposal.changes.map((c) => <li key={c}>{c}</li>)}</ul> : <p className="note">Your current plan still works — nothing needs to move.</p>}
+              <div className="actions"><button className="btn btn--primary" onClick={accept} disabled={!proposal.changes.length}>Accept</button><button className="btn" onClick={() => setProposal(null)}>Keep current</button></div>
+            </div>
+          )}
+          <div>
           </div>
         </>
       )}

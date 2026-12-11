@@ -28,8 +28,8 @@ export type CityMeta = {
 }
 
 export const CAMPUS_VIEWS = {
-  manhattan: { label: 'Washington Square', target: toLocal(40.7295, -73.9965), distance: 1150 },
-  brooklyn: { label: 'Downtown Brooklyn', target: toLocal(40.6938, -73.9866), distance: 1500 },
+  manhattan: { label: 'Manhattan', target: toLocal(40.7295, -73.9965), distance: 1150 },
+  brooklyn: { label: 'Brooklyn', target: toLocal(40.6938, -73.9866), distance: 1500 },
 } as const
 
 export type CampusKey = keyof typeof CAMPUS_VIEWS

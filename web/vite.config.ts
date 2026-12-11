@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => {
       port: 5317,
       proxy: {
         ...Object.fromEntries(['/api/v1', '/openapi.json', '/health'].map((p) => [p, { target, changeOrigin: true, headers: auth }])),
+        '/dining': { target: 'https://api.dineoncampus.com', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/dining/, '/v1'), headers: { 'User-Agent': 'Mozilla/5.0' } },
         '/gtiles': {
           target: 'https://tile.googleapis.com',
           changeOrigin: true,

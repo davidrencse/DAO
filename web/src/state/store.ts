@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { Registry } from '../data/registry'
 import type { CityMeta, CampusKey } from '../geo'
-import type { Forecast, ScheduleResult, Sourced } from '../data/types'
+import type { CampusEvent, Forecast, ScheduleResult, Sourced } from '../data/types'
 import type { WalkRoute } from '../data/walk'
 import type { BackendState, PlanState } from '../data/api'
 import type { HeroLayout } from '../scene/heroGeometry'
@@ -54,6 +54,11 @@ type State = {
   heroLayout: HeroLayout | null
   interior: IndoorModel | null
   forecasts: Record<string, Forecast>
+  events: CampusEvent[]
+  goalsVersion: number
+  planDate: string
+  section: string | null
+  colOpen: boolean
   stats: { tiles: number; triangles: number; calls: number; fps: number; geometries: number }
   set: (p: Partial<State>) => void
   fly: (intent: CameraIntent) => void
@@ -71,7 +76,7 @@ export const useStore = create<State>((set, get) => ({
   campus: null,
   selectedId: null,
   hoveredId: null,
-  layers: { labels: true, status: true, congestion: true, routes: true, events: false, lots: false },
+  layers: { labels: true, status: true, congestion: true, routes: true, events: true, lots: true },
   exploded: false,
   floor: null,
   inside: false,
@@ -95,18 +100,24 @@ export const useStore = create<State>((set, get) => ({
   heroLayout: null,
   interior: null,
   forecasts: {},
+  events: [],
+  goalsVersion: 0,
+  section: null,
+  colOpen: typeof localStorage === 'undefined' || localStorage.getItem('dao.colOpen') !== '0',
+  planDate: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
   stats: { tiles: 0, triangles: 0, calls: 0, fps: 0, geometries: 0 },
   set: (p) => set(p),
   fly: (intent) => set({ intent: { ...intent, nonce: get().intent.nonce + 1 } }),
   toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),
   select: (id) => {
     if (!id) {
-      set({ selectedId: null, exploded: false, floor: null, inside: false, room: null, level: get().campus ? 'campus' : 'city' })
+      set({ selectedId: null, exploded: false, floor: null, inside: false, room: null, hoveredId: null, indoor: { ...get().indoor, target: null }, level: get().campus ? 'campus' : 'city' })
       get().fly({ kind: 'restore' })
       return
     }
     const b = get().registry?.byId.get(id)
-    set({ selectedId: id, level: 'building', campus: b && b.campus !== 'other' ? b.campus : get().campus, exploded: false, floor: null, inside: false, room: null, indoor: { ...get().indoor, target: null } })
+    if (!b) return
+    set({ selectedId: id, level: 'building', campus: b.campus !== 'other' ? b.campus : null, exploded: false, floor: null, inside: false, room: null, indoor: { ...get().indoor, target: null } })
     get().fly({ kind: 'building', id })
   },
 }))

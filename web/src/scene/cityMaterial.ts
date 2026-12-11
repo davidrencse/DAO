@@ -56,15 +56,15 @@ float reg = step(15.5, style);
 float nyuAny = max(nyu, reg * uNyu);
 bool roof = vObjNormal.y > 0.5;
 float y = vFacade.y;
-vec3 base = roof ? vec3(0.16, 0.165, 0.178) : vec3(0.11, 0.114, 0.124);
+vec3 base = roof ? vec3(0.105, 0.107, 0.115) : vec3(0.07, 0.071, 0.077);
 base *= mix(0.62, 1.0, smoothstep(0.0, 22.0, y));
 base *= mix(0.92, 1.12, clamp(y / 180.0, 0.0, 1.0));
-vec3 blue = roof ? vec3(0.12, 0.3, 0.75) : vec3(0.06, 0.18, 0.5);
+vec3 blue = roof ? vec3(0.78, 0.79, 0.81) : vec3(0.52, 0.53, 0.56);
 base = mix(base, blue, nyuAny);
 float hl = (1.0 - step(0.5, abs(vBid - uHover)));
 float sel = (1.0 - step(0.5, abs(vBid - uSelected)));
-base = mix(base, base + vec3(0.08, 0.1, 0.14), hl);
-base = mix(base, vec3(0.42, 0.66, 1.0), sel);
+base = mix(base, base + vec3(0.12), hl);
+base = mix(base, vec3(0.95, 0.95, 0.96), sel);
 diffuseColor.rgb = base;
 diffuseColor.a = mix(mix(uGhost, 0.6, nyuAny), 0.78, max(sel, hl * 0.5));
 float win = 0.0;
@@ -77,7 +77,7 @@ roughnessFactor = 0.7;
 `
 
 const FRAG_EMISSIVE = /* glsl */ `
-totalEmissiveRadiance += vec3(0.05, 0.16, 0.42) * nyuAny + vec3(0.1, 0.25, 0.6) * sel;
+totalEmissiveRadiance += vec3(0.1) * nyuAny + vec3(0.25) * sel;
 `
 
 export type CityUniforms = { uHover: { value: number }; uSelected: { value: number }; uDetail: { value: number }; uHide: { value: number[] } }

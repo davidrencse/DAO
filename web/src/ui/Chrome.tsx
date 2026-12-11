@@ -22,6 +22,7 @@ export function TopBar() {
         {campus && <><i>/</i><button className={level === 'campus' ? 'is-on' : ''} onClick={() => go(campus)}>{CAMPUS_VIEWS[campus].label}</button></>}
         {b && <><i>/</i><span className="is-on">{b.short}</span></>}
       </nav>
+      <div className="topbar__right"><Bell /><button className="avatar" aria-label="Account" onClick={() => useStore.getState().set({ section: 'account' })}>{(localStorage.getItem('dao.name') || 'N').slice(0, 1).toUpperCase()}</button></div>
     </header>
   )
 }
@@ -40,13 +41,9 @@ export function Dock() {
   return (
     <div className="dock" role="toolbar" aria-label="View">
       <div className="dock__group">
-        <button className="dock__btn" onClick={() => { const s = useStore.getState(); s.select(null); s.set({ campus: null, level: 'city' }); s.fly({ kind: 'nyc' }) }}>All NYC</button>
-        <button className={`dock__btn${level === 'city' ? ' is-on' : ''}`} onClick={() => go('city')}>Campuses</button>
-        <button className={`dock__btn${campus === 'manhattan' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('manhattan')}>Washington Sq</button>
+        <button className={`dock__btn${level === 'city' ? ' is-on' : ''}`} onClick={() => go('city')}>New York</button>
+        <button className={`dock__btn${campus === 'manhattan' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('manhattan')}>Manhattan</button>
         <button className={`dock__btn${campus === 'brooklyn' && level !== 'city' ? ' is-on' : ''}`} onClick={() => go('brooklyn')}>Brooklyn</button>
-      </div>
-      <div className="dock__group">
-        <button className="dock__btn" onClick={() => useStore.getState().select('404-fitness')}>404 Fitness</button>
       </div>
       <div className="dock__group">
         <button className={`dock__btn${photo ? ' is-on' : ''}`} disabled={!__PHOTO_TILES__} onClick={() => useStore.getState().set({ photo: !photo })}>{photo ? 'Photoreal' : 'Massing'}</button>
@@ -93,6 +90,39 @@ export function PerfHud() {
       <span>{stats.calls} calls</span>
       <span>{stats.tiles} tiles</span>
       <span>{stats.geometries} geos</span>
+    </div>
+  )
+}
+
+function Bell() {
+  const events = useStore((s) => s.events)
+  const registry = useStore((s) => s.registry)
+  const [open, setOpen] = useState(false)
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem('dao.seenEvents') ?? 0))
+  const upcoming = events.filter((e) => e.end >= new Date().toISOString()).sort((a, b) => a.start.localeCompare(b.start))
+  const unread = Math.max(0, Math.min(upcoming.length, upcoming.length - seen))
+  return (
+    <div className="bell">
+      <button className="icon-square" aria-label={`Notifications${unread ? `, ${unread} new` : ''}`} aria-expanded={open} onClick={() => { setOpen(!open); setSeen(upcoming.length); localStorage.setItem('dao.seenEvents', String(upcoming.length)) }}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden><path d="M8 2a4 4 0 0 0-4 4v3l-1.5 2.5h11L12 9V6a4 4 0 0 0-4-4zM6.5 13.5a1.5 1.5 0 0 0 3 0" /></svg>
+        {unread > 0 && <span className="bell__dot" />}
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <p className="menu__title">Upcoming on campus</p>
+          {upcoming.slice(0, 6).map((e) => {
+            const b = e.facility_id ? registry?.byFacilityId.get(e.facility_id) : null
+            return (
+              <button key={e.id} className="menu__item" role="menuitem" onClick={() => { setOpen(false); if (b) useStore.getState().select(b.id) }}>
+                <span>{e.title}</span>
+                <span className="muted num">{new Date(e.start).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} · {b?.short ?? 'TBA'}</span>
+              </button>
+            )
+          })}
+          {!upcoming.length && <p className="note">Nothing coming up.</p>}
+          <button className="menu__footer" onClick={() => { setOpen(false); useStore.getState().set({ section: 'events' }) }}>See all events</button>
+        </div>
+      )}
     </div>
   )
 }
