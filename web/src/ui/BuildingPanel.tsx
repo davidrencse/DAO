@@ -209,7 +209,7 @@ export default function BuildingPanel() {
             <div><dt>Model</dt><dd>{ACCURACY_LABEL[b.model.accuracy] ?? b.model.accuracy}</dd></div>
             {g && <div><dt>Roof height</dt><dd>{g.heightM.toFixed(1)} m <StatusChip status="measured" /></dd></div>}
             {g && <div><dt>Built</dt><dd>{g.year || '—'}</dd></div>}
-            {g && <div><dt>Footprint</dt><dd>{METHOD_LABEL[g.method]}{(g as { parts?: unknown[] }).parts && ((g as { parts: unknown[] }).parts.length > 1) ? ` · ${(g as { parts: unknown[] }).parts.length} parts` : ''}</dd></div>}
+            {g && <div><dt>Footprint</dt><dd>{METHOD_LABEL[g.method]}{(g.parts?.length ?? 0) > 1 ? ` · ${g.parts!.length} parts` : ''}</dd></div>}
             {g && <div><dt>BIN / BBL</dt><dd className="mono">{g.bin} / {g.bbl}</dd></div>}
             <div><dt>Location</dt><dd><StatusChip status={b.location.status} title={b.location.source} /></dd></div>
             {b.accessibility && <div><dt>Access</dt><dd><StatusChip status={b.accessibility.status} title={b.accessibility.note} /></dd></div>}

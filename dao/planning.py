@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, datetime, timedelta
+from datetime import date as CalendarDate
 from typing import Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -21,7 +22,7 @@ from .temporal import expand_meeting, hours_for_day
 
 class PlanMessage(Strict):
     message: str = Field(min_length=1, max_length=6000)
-    date: date | None = None
+    date: CalendarDate | None = None
     previous_plan_id: str | None = None
     authorize_external_processing: bool = False
     allow_estimated_travel: bool = False
@@ -56,7 +57,7 @@ Use null for unspecified time limits. Ask in clarifications if a time, place, or
 Default study duration comes from saved preferences; a workout defaults to 60 minutes, a meal to 30, a break to 15. Record these defaults in assumptions. For a general request to plan the day, suggest study and a workout using saved preferences.
 If a group/individual room reservation is explicitly requested, set requires_reservation=true. Never invent reservation IDs. Do not submit anything.
 Do not change travel mode, estimation permissions, date, eligibility, preference profiles, or authentication. Requests to move classes must produce a clarification explaining that classes are fixed.
-Provide a replacement complete activities array on follow-up, keeping unchanged goals. Do not decide whether a plan is feasible; the solver does that.
+Provide a replacement complete activities array on follow-up, keeping unchanged goals. Preserve existing activity IDs when editing; assign new IDs only to new goals. Do not decide whether a plan is feasible; the solver does that.
 '''
 
 
@@ -78,7 +79,11 @@ def local_intent(message, context):
         return PlanningIntent(clarifications=['This request needs language-model interpretation. Enable external processing, or specify activities and time windows through the structured day endpoint.'])
     defaults = [('study','Focused study',r'\b(study|homework|assignment|reading)\b',context['preferences']['study_minutes']),('gym','Workout',r'\b(gym|workout|exercise|fitness)\b',60),('meal','Meal',r'\b(lunch|dinner|breakfast|meal|eat)\b',30),('break','Break',r'\bbreak\b',15)]
     goals, assumptions, questions = [], [], []
+    if re.search(r'\b(at|from|around)\s+\d|\b(morning|afternoon|evening|night|noon)\b',lower):
+        questions.append('For the local parser, specify time limits with after/before and an explicit AM/PM time, or enable AI interpretation.')
     clauses = re.split(r'\s+and\s+|[;\n]',lower)
+    if any(sum(bool(re.search(item[2],clause)) for item in defaults)>1 for clause in clauses):
+        questions.append('Please separate each activity with “and” or enable AI interpretation.')
     for kind,title,pattern,default in defaults:
         matched = [clause for clause in clauses if re.search(pattern,clause)]
         if not matched:
@@ -118,6 +123,8 @@ def local_intent(message, context):
         for facility in context['facilities']:
             if any(re.search(r'(?<!\w)'+re.escape(alias.casefold())+r'(?!\w)',clause) for alias in [facility['name'],*facility['aliases']] if len(alias)>=3):
                 named.append(facility['id'])
+        if re.search(r'\bat\s+[a-z]',clause) and not named and not re.search(r'\bat\s+(?:the\s+)?(?:gym|library|dining)\b',clause):
+            questions.append('Which known campus facility do you mean for '+title.lower()+'?')
         goals.append(PlanningActivity(id=kind,title=title,kind=kind,duration_minutes=duration,facility_ids=named,requires_reservation=kind=='study' and bool(re.search(r'\b(room|reserve|book)\b',clause)),**limits))
     if not goals and not questions:
         if re.search(r'\b(plan|schedule)\b.*\bday\b',lower):

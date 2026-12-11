@@ -12,6 +12,7 @@ import HeroBuilding from './HeroBuilding'
 import { CampusRegions, DayRouteLayer, Markers } from './Overlays'
 import { INDOOR_404 } from '../data/indoor'
 import { cameraState } from './cameraState'
+import { Projector } from './anchors'
 
 const DAY_BG = '#e6e4df'
 const DUSK_BG = '#151a20'
@@ -99,7 +100,7 @@ export default function Scene() {
   const [failed, setFailed] = useState<string | null>(null)
   const [degraded, setDegraded] = useState(false)
   const hero = useMemo(() => registry?.buildings.find((b) => b.model.kind === 'hero') ?? null, [registry])
-  const heroBins = useMemo(() => (hero?.geometry as { parts?: { bin: number }[] } | undefined)?.parts?.map((p) => p.bin) ?? [], [hero])
+  const heroBins = useMemo(() => hero?.geometry?.parts?.map((p) => p.bin) ?? [], [hero])
 
   useEffect(() => {
     const c = document.createElement('canvas')
@@ -110,7 +111,7 @@ export default function Scene() {
 
   return (
     <Canvas
-      shadows="soft"
+      shadows="percentage"
       dpr={[1, degraded ? 1.25 : 2]}
       camera={{ fov: 36, near: 2, far: 40000, position: [0, 15000, 3000] }}
       gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
@@ -128,6 +129,7 @@ export default function Scene() {
       <Lights sun={sun} />
       <CameraRig sun={sun} />
       <Stats />
+      <Projector />
       <Suspense fallback={null}>
         {meta && <Terrain />}
         {meta && registry && <City heroBins={heroBins} />}

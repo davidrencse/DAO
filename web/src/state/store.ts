@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import type { Registry } from '../data/registry'
 import type { CityMeta, CampusKey } from '../geo'
-import type { ScheduleResult, Sourced } from '../data/types'
+import type { Forecast, ScheduleResult, Sourced } from '../data/types'
 import type { WalkRoute } from '../data/walk'
 import type { BackendState } from '../data/api'
+import type { HeroLayout } from '../scene/heroGeometry'
 
 export type Level = 'city' | 'campus' | 'building'
 export type LayerKey = 'labels' | 'status' | 'congestion' | 'routes' | 'events' | 'lots'
@@ -39,6 +40,8 @@ type State = {
   dayRoute: DayRoute | null
   indoor: { target: string | null; accessible: boolean }
   now: Date
+  heroLayout: HeroLayout | null
+  forecasts: Record<string, Forecast>
   stats: { tiles: number; triangles: number; calls: number; fps: number; geometries: number }
   set: (p: Partial<State>) => void
   fly: (intent: CameraIntent) => void
@@ -70,6 +73,8 @@ export const useStore = create<State>((set, get) => ({
   dayRoute: null,
   indoor: { target: null, accessible: false },
   now: new Date(),
+  heroLayout: null,
+  forecasts: {},
   stats: { tiles: 0, triangles: 0, calls: 0, fps: 0, geometries: 0 },
   set: (p) => set(p),
   fly: (intent) => set({ intent: { ...intent, nonce: get().intent.nonce + 1 } }),

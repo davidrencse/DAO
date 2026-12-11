@@ -44,6 +44,7 @@ export type FootprintGeometry = {
   rings: number[][][]
   method: 'bbl' | 'bin' | 'point_in_footprint' | 'nearest_footprint' | 'complex_footprint'
   note?: string
+  parts?: { bin: number; heightM: number; rings: number[][][] }[]
 }
 
 export type Building = RegistryEntry & { geometry?: FootprintGeometry; x: number; z: number }

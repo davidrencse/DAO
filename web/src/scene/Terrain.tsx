@@ -167,7 +167,7 @@ export default function Terrain() {
         <boxGeometry args={[w, PLINTH_DEPTH, d]} />
         <meshStandardMaterial color={dusk ? '#1d2228' : '#2b3036'} roughness={0.7} />
       </mesh>
-      <mesh position={[cx, WATER_Y, cz]} rotation-x={-Math.PI / 2} receiveShadow>
+      <mesh position={[cx, WATER_Y, cz]} rotation-x={-Math.PI / 2}>
         <planeGeometry args={[w, d]} />
         <meshStandardMaterial color={dusk ? '#2c3a4a' : '#5d7088'} roughness={0.55} metalness={0.05} />
       </mesh>

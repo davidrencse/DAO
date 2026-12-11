@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, Line } from '@react-three/drei'
+import { Line } from '@react-three/drei'
 import * as THREE from 'three'
 import { useStore } from '../state/store'
 import { loadStreets, type StreetData } from '../data/cityData'
@@ -8,8 +8,8 @@ import type { Building } from '../data/types'
 import { indoorRoute, type IndoorModel } from '../data/indoor'
 import { buildLayout, facadeBoxes, frameToWorld, slabGeometry, toInstanced, type HeroLayout } from './heroGeometry'
 
-const GAP = 11
-const UPPER_LIFT = 16
+export const GAP = 11
+export const UPPER_LIFT = 16
 
 function makeMaterials() {
   const m = {
@@ -42,6 +42,7 @@ export default function HeroBuilding({ building, indoor }: { building: Building;
     if (!streets || !building.geometry) return null
     return buildLayout(building.geometry, streets, building.floors?.total ?? 6)
   }, [streets, building])
+  useEffect(() => { useStore.getState().set({ heroLayout: layout }) }, [layout])
 
   const floors = useMemo(() => {
     if (!layout) return []
@@ -167,17 +168,9 @@ function Interior({ layout, indoor, levelY, floor, highlight }: { layout: HeroLa
                   <boxGeometry args={[z.w - 0.3, z.kind === 'core' ? 2.4 : 0.24, z.d - 0.3]} />
                   <meshStandardMaterial color={color} roughness={0.7} transparent opacity={z.kind === 'room' ? 0.85 : 1} />
                 </mesh>
-                {z.kind !== 'core' && (
-                  <Html position={[0, 0.6, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-                    <div className={`zone-label${active ? ' is-active' : ''}`}>{z.label}</div>
-                  </Html>
-                )}
               </group>
             )
           })}
-          <Html position={[frameToWorld(layout.frame, -3, -3).x, 0.3, frameToWorld(layout.frame, -3, -3).y]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-            <div className="level-tag"><span>{String(lv.index + 1).padStart(2, '0')}</span>{lv.label}</div>
-          </Html>
         </group>
       ))}
     </>
