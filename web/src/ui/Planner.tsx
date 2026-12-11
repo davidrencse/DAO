@@ -71,15 +71,15 @@ function AddClass({ date, onDone }: { date: string; onDone: (r: ImportResult) =>
 
   return (
     <form className="form" onSubmit={submit}>
-      <label><span>Course</span><input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CS-UY 1134 Data Structures" /></label>
+      <label><span>Course name</span><input name="course-title" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. CS-UY 1134 Data Structures" /></label>
       <label><span>Building</span>
         <select value={facility} onChange={(e) => setFacility(e.target.value)}>
           <option value="">Other / not listed</option>
           {places.map((b) => <option key={b.id} value={b.facilityId}>{b.name}</option>)}
         </select>
       </label>
-      {!facility && <label><span>Location</span><input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Building name as written on your schedule" /></label>}
-      <fieldset className="days"><legend>Days</legend>
+      {!facility && <label><span>Location</span><input name="class-location" autoComplete="off" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Building or room…" /></label>}
+      <fieldset className="days"><legend>Repeats on</legend>
         {DAYS.map(([k, l]) => <button type="button" key={k} className={days.includes(k) ? 'is-on' : ''} aria-pressed={days.includes(k)} onClick={() => setDays(days.includes(k) ? days.filter((d) => d !== k) : [...days, k])}>{l}</button>)}
       </fieldset>
       <div className="form__row">
@@ -87,9 +87,11 @@ function AddClass({ date, onDone }: { date: string; onDone: (r: ImportResult) =>
         <label><span>Ends</span><input type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
       </div>
       <div className="form__row">
-        <label><span>First class</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label><span>Last class</span><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+        <label><span>Starts on</span><input name="class-start-date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label><span>Last day</span><input name="class-end-date" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
       </div>
+      {start >= end && <p className="form__error">End time must be after start time.</p>}
+      {from > until && <p className="form__error">Last day must be on or after the start date.</p>}
       {error && <p className="form__error">{error}</p>}
       <div className="actions"><button className="btn btn--primary" disabled={!valid || busy}>{busy ? 'Saving…' : 'Save class'}</button></div>
     </form>
@@ -216,18 +218,18 @@ export default function Planner() {
 
       <section className="planner__sec">
         <header><h4>Classes</h4><span className="muted num">{classes.length}</span>
-          <button className="link-btn" onClick={() => setPanel(panel === 'class' ? 'none' : 'class')}>{panel === 'class' ? 'Cancel' : '+ Add class'}</button>
+          <button className="link-btn" aria-expanded={panel === 'class'} onClick={() => setPanel(panel === 'class' ? 'none' : 'class')}>{panel === 'class' ? 'Cancel' : '+ Add class'}</button>
         </header>
         {panel === 'class' && <AddClass date={date} onDone={onImported} />}
         {classes.length > 0 ? (
           <ul className="rows">
             {classes.map((c) => (
-              <li key={c.id}><span className="num">{t(c.start)}–{t(c.end)}</span><span>{c.title}</span><span className="muted">{nameOf(c.facility_id, c.location)}</span></li>
+              <li key={c.id}><span className="num">{t(c.start)}–{t(c.end)}</span><span className="class-title">{c.title}</span><span className="muted class-location">{nameOf(c.facility_id, c.location)}</span></li>
             ))}
           </ul>
         ) : panel !== 'class' && <p className="note">No classes on this day.</p>}
         <label className="file-btn">
-          <input type="file" accept=".ics,text/calendar" onChange={(e) => { const f = e.target.files?.[0]; if (f) importIcs(f); e.target.value = '' }} />
+          <input name="class-calendar" type="file" accept=".ics,text/calendar" aria-label="Import calendar file" onChange={(e) => { const f = e.target.files?.[0]; if (f) importIcs(f); e.target.value = '' }} />
           Import calendar (.ics)
         </label>
       </section>
@@ -250,7 +252,7 @@ export default function Planner() {
         )}
       </section>
 
-      {<section className="planner__sec">
+      <section className="planner__sec">
         <header><h4>Preferred buildings</h4></header>
         <p className="note">DAO favors these when hours and travel allow.</p>
         <form className="form prefs" onSubmit={async e => {
@@ -269,7 +271,7 @@ export default function Planner() {
           </label>)}
           <div className="prefs__actions"><button className="btn" disabled={busy}>Save</button></div>
         </form>
-      </section>}
+      </section>
 
       <section className="planner__sec">
         <header><h4>Events</h4><span className="muted num">{dayEvents.length}</span></header>
