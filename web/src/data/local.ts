@@ -27,6 +27,7 @@ function expand(m: Meeting, date: string): ClassRow | null {
   return byday.includes(dayWd) ? make() : null
 }
 
+export const localMeetings = (date: string) => read().filter(m => expand(m, date) !== null)
 export const localClasses = (date: string) => read().map((m) => expand(m, date)).filter(Boolean).sort((a, b) => a!.start.localeCompare(b!.start)) as ClassRow[]
 
 function parseIcs(text: string): Meeting[] {

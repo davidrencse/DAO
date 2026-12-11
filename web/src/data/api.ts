@@ -1,6 +1,6 @@
 import type { CampusEvent, Forecast, ScheduleResult, Sourced } from './types'
 import { fixtureEvents, fixtureForecast } from './fixtures'
-import { localClasses, localImport, localPlan, readOrigin } from './local'
+import { localClasses, localImport, localMeetings, localPlan, readOrigin } from './local'
 
 const ROOT = (import.meta.env.VITE_DAO_API as string | undefined) ?? ''
 const V1 = ROOT + '/api/v1'
@@ -200,7 +200,11 @@ export async function listClasses(date: string): Promise<ClassRow[]> {
   if (live('classes')) {
     try {
       const session = await studentSession()
-      if (session) return [...await call<ClassRow[]>('GET', `/students/${session.id}/classes?day=${date}`, undefined, session), ...localClasses(date)]
+      if (session) {
+        const online = await call<ClassRow[]>('GET', `/students/${session.id}/classes?day=${date}`, undefined, session)
+        const ids = new Set(online.map(row => row.id.endsWith(':' + row.start) ? row.id.slice(0, -row.start.length - 1) : row.id))
+        return [...online, ...localClasses(date).filter(row => !ids.has(row.id.slice(0, -date.length - 1)))].sort((a, b) => a.start.localeCompare(b.start))
+      }
     } catch {}
   }
   return localClasses(date)
@@ -216,9 +220,20 @@ export async function importClasses(format: 'json' | 'ics', content: string): Pr
   return localImport(format, content)
 }
 
+async function syncOfflineClasses(date: string) {
+  const offline = localMeetings(date)
+  if (!offline.length) return
+  const saved = await studentCall<{ external_id: string }[]>('GET', '/classes')
+  const existing = new Set(saved.map(row => row.external_id))
+  const missing = offline.filter(row => !existing.has(row.external_id))
+  if (!missing.length) return
+  const result = await studentCall<ImportResult>('POST', '/classes/import', { format: 'json', content: JSON.stringify(missing), timezone: 'America/New_York' })
+  if (result.status !== 'imported') throw new Error(result.ambiguities[0]?.reason ?? 'Some offline classes need review.')
+}
+
 export async function buildDay(date: string, goals: Goal[]): Promise<ScheduleResult> {
   if (!live('schedule')) return localPlan(date, goals)
-  if (localClasses(date).length) throw new Error('This date has classes saved offline. Add them to DAO before building a backend plan.')
+  await syncOfflineClasses(date)
   if (live('quickPlan')) return studentCall<ScheduleResult>('POST', '/schedules/quick-plan', { date, activities: goals })
   return studentCall<ScheduleResult>('POST', '/schedules/day', {
     date, timezone: 'America/New_York', alternatives: 3, travel_mode: 'WALK', allow_estimated_travel: true, allow_simulated_forecasts: true, use_default_activities: false,
