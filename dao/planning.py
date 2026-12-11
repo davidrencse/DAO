@@ -79,7 +79,12 @@ def local_intent(message, context):
         return PlanningIntent(clarifications=['This request needs language-model interpretation. Enable external processing, or specify activities and time windows through the structured day endpoint.'])
     defaults = [('study','Focused study',r'\b(study|homework|assignment|reading)\b',context['preferences']['study_minutes']),('gym','Workout',r'\b(gym|workout|exercise|fitness)\b',60),('meal','Meal',r'\b(lunch|dinner|breakfast|meal|eat)\b',30),('break','Break',r'\bbreak\b',15)]
     goals, assumptions, questions = [], [], []
-    if re.search(r'\b(at|from|around)\s+\d|\b(morning|afternoon|evening|night|noon)\b',lower):
+    time_text = lower
+    for facility in context['facilities']:
+        for name in [facility['name'],*facility['aliases']]:
+            if len(name)>=3 and name[0].isdigit():
+                time_text = re.sub(r'\bat\s+'+re.escape(name.casefold())+r'(?!\w)','',time_text)
+    if re.search(r'\b(at|from|around)\s+\d|\b(morning|afternoon|evening|night|noon)\b',time_text):
         questions.append('For the local parser, specify time limits with after/before and an explicit AM/PM time, or enable AI interpretation.')
     clauses = re.split(r'\s+and\s+|[;\n]',lower)
     if any(sum(bool(re.search(item[2],clause)) for item in defaults)>1 for clause in clauses):

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore } from '../state/store'
-import { buildDay, importClasses, listClasses, type ClassRow, type Goal, type ImportResult } from '../data/api'
+import { buildDay, getBuildingPreferences, importClasses, listClasses, live, saveBuildingPreferences, type BuildingPreferences, type ClassRow, type Goal, type ImportResult } from '../data/api'
 import { readGoals, writeGoals } from '../data/goals'
 
 const DAYS = [['MO', 'Mon'], ['TU', 'Tue'], ['WE', 'Wed'], ['TH', 'Thu'], ['FR', 'Fri'], ['SA', 'Sat'], ['SU', 'Sun']] as const
@@ -143,8 +143,13 @@ export default function Planner() {
   const [panel, setPanel] = useState<'none' | 'class' | 'goal'>('none')
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const backend = useStore(s => s.backend)
+  const [preferred, setPreferred] = useState<BuildingPreferences | null>(null)
   const refresh = () => listClasses(date).then(setClasses)
-  useEffect(() => { refresh() }, [date])
+  useEffect(() => { refresh() }, [date, backend])
+  useEffect(() => {
+    if (backend?.capabilities.students) getBuildingPreferences().then(setPreferred).catch(e => setNotice(String(e)))
+  }, [backend])
   const dayEvents = events.filter((e) => new Date(e.start).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === date)
 
   const onImported = (r: ImportResult) => {
@@ -161,7 +166,8 @@ export default function Planner() {
     setBusy(true); setNotice(null)
     try {
       const result = await buildDay(date, goals)
-      useStore.getState().set({ schedule: { data: result, status: result.status === 'feasible' ? 'predicted' : 'unavailable', source: 'DAO planner' }, plan: { kind: 'plan', result: { data: result, status: 'predicted', source: 'DAO planner' }, chosen: null }, alternative: 0, demo: false })
+      const sourced = { data: { ...result, date }, status: result.status === 'feasible' ? result.student_id === 'local' ? 'estimated' as const : 'predicted' as const : 'unavailable' as const, source: result.student_id === 'local' ? 'Offline planner' : 'DAO planner' }
+      useStore.getState().set({ schedule: sourced, plan: { kind: 'plan', result: sourced, chosen: null }, alternative: 0, demo: false })
       if (result.status === 'feasible') useStore.getState().set({ section: 'timeline' })
       if (result.status !== 'feasible') setNotice('A required plan doesn’t fit — try a shorter length or another place.')
     } catch (err) {
@@ -218,6 +224,26 @@ export default function Planner() {
         )}
       </section>
 
+      {preferred && <section className="planner__sec">
+        <header><h4>Preferred buildings</h4></header>
+        <p className="note">DAO favors these when hours and travel allow.</p>
+        <form className="editor" onSubmit={async e => {
+          e.preventDefault()
+          setBusy(true)
+          try { setPreferred(await saveBuildingPreferences(preferred)); setNotice('Building preferences saved.') }
+          catch (error) { setNotice(String((error as { body?: { detail?: string } }).body?.detail ?? error)) }
+          finally { setBusy(false) }
+        }}>
+          {([['Library', 'library', 'preferred_study_locations'], ['Gym', 'gym', 'preferred_gym_locations']] as const).map(([label, category, key]) => <label key={key}><span>{label}</span>
+            <select value={preferred[key][0] ?? ''} onChange={e => setPreferred({ ...preferred, [key]: e.target.value ? [e.target.value] : [] })}>
+              <option value="">No preference</option>
+              {registry?.buildings.filter(b => b.category === category && b.facilityId).map(b => <option key={b.id} value={b.facilityId}>{b.short}</option>)}
+            </select>
+          </label>)}
+          <button className="btn" disabled={busy}>Save preferences</button>
+        </form>
+      </section>}
+
       <section className="planner__sec">
         <header><h4>Events</h4><span className="muted num">{dayEvents.length}</span></header>
         {dayEvents.length ? (
@@ -240,7 +266,7 @@ export default function Planner() {
 
       {notice && <p className="planner__notice">{notice}</p>}
       <div className="planner__build">
-        <button className="btn btn--primary" disabled={busy || (!goals.length && !classes.length)} onClick={build}>{busy ? 'Planning…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</button>
+        <button className="btn btn--primary" disabled={busy || (!live('quickPlan') && !goals.length && !classes.length)} onClick={build}>{busy ? 'Planning…' : schedule?.data.date === date ? 'Rebuild my day' : 'Build my day'}</button>
       </div>
     </div>
   )

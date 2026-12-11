@@ -67,7 +67,7 @@ export type Forecast = {
 export type ScheduledActivity = {
   id: string
   title: string
-  kind: 'class' | 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'
+  kind: 'class' | 'meeting' | 'personal' | 'study' | 'gym' | 'meal' | 'event' | 'lab' | 'break'
   start: string
   end: string
   facility_id: string
@@ -75,6 +75,8 @@ export type ScheduledActivity = {
   reservation_id: string | null
   forecast: Forecast | null
   room?: string
+  estimated_minutes?: number
+  late?: boolean
 }
 
 export type TravelLeg = {
@@ -104,6 +106,10 @@ export type ScheduleResult = {
   status: 'feasible' | 'infeasible' | 'unknown'
   alternatives: ScheduleAlternative[]
   explanations: unknown[]
+  differences?: { activity_id: string; change: string; before?: ScheduledActivity; after?: ScheduledActivity }[]
+  quick_plan?: { todoist: { status: 'refreshed' | 'cached' | 'not_connected'; imported?: number }; selected: number; remaining: number }
+  simulation?: { facility: string; start: string; end: string; target: string }
+  request?: Record<string, unknown>
 }
 
 export type CampusEvent = {

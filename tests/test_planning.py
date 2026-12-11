@@ -31,7 +31,8 @@ def mocked_planner(app,replies,requests=None):
     app.state.planner=DayPlanner(Settings(deepseek_key='test-secret',deepseek_model='deepseek-flash'),httpx.MockTransport(respond))
 
 
-def test_plain_language_fallback_builds_a_valid_day_without_external_data(client,student,known_hours):
+def test_plain_language_fallback_builds_a_valid_day_without_external_data(client,student,known_hours,monkeypatch):
+    monkeypatch.setattr('dao.planning.now',lambda: datetime.fromisoformat('2026-12-11T12:00:00-05:00'))
     add_class(client,student)
     ident,headers=student
     result=client.post(f'/api/v1/students/{ident}/assistant/plan',headers=headers,json={'message':'Study for 60 minutes at Bobst and workout for 45 minutes at 404 Fitness after 5pm tomorrow','date':'2026-12-12','allow_estimated_travel':True}).json()
@@ -121,7 +122,7 @@ def test_explicit_empty_day_does_not_invent_default_activities(app,client,studen
     assert result['schedule']['alternatives'][0]['activities']==[]
 
 
-@pytest.mark.parametrize('message',['study at 3pm','study in the morning','study at Unrecognized Library'])
+@pytest.mark.parametrize('message',['study at 3pm','study in the morning','study at Unrecognized Library','workout at 404 Fitness around 3pm','workout at 405 Fitness'])
 def test_fallback_does_not_silently_ignore_unsupported_time_or_location(client,student,known_hours,message):
     ident,headers=student
     result=client.post(f'/api/v1/students/{ident}/assistant/plan',headers=headers,json={'message':message,'date':'2026-12-12'}).json()

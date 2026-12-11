@@ -5,7 +5,7 @@ import { localClasses, localImport, localPlan } from './local'
 const ROOT = (import.meta.env.VITE_DAO_API as string | undefined) ?? ''
 const V1 = ROOT + '/api/v1'
 
-export type Capability = 'facilities' | 'forecast' | 'hours' | 'status' | 'travel' | 'events' | 'rooms' | 'students' | 'commitments' | 'classes' | 'schedule' | 'replan' | 'dailyPlans'
+export type Capability = 'facilities' | 'forecast' | 'hours' | 'status' | 'travel' | 'events' | 'rooms' | 'students' | 'commitments' | 'classes' | 'schedule' | 'replan' | 'dailyPlans' | 'quickPlan' | 'planChat' | 'closurePreview'
 
 const EXPECTED: Record<Capability, [method: string, path: string]> = {
   facilities: ['get', '/api/v1/facilities'],
@@ -20,7 +20,10 @@ const EXPECTED: Record<Capability, [method: string, path: string]> = {
   classes: ['get', '/api/v1/students/{student_id}/classes'],
   schedule: ['post', '/api/v1/students/{student_id}/schedules/day'],
   replan: ['post', '/api/v1/students/{student_id}/schedules/replan'],
-  dailyPlans: ['get', '/api/v1/students/{student_id}/daily-plans/{date}'],
+  dailyPlans: ['get', '/api/v1/students/{student_id}/daily-plans/{day}'],
+  quickPlan: ['post', '/api/v1/students/{student_id}/schedules/quick-plan'],
+  planChat: ['post', '/api/v1/students/{student_id}/schedules/chat'],
+  closurePreview: ['post', '/api/v1/students/{student_id}/schedules/simulate-closure'],
 }
 
 export type BackendState = { reachable: boolean; checkedAt: string; capabilities: Record<Capability, boolean>; detail: string; universityId: string | null }
@@ -56,7 +59,7 @@ async function call<T>(method: string, path: string, body?: unknown, student?: S
   const headers: Record<string, string> = {}
   if (body) headers['content-type'] = 'application/json'
   if (student) headers['x-student-token'] = student.token
-  const res = await fetch(V1 + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) })
+  const res = await fetch(V1 + path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(path.includes('/schedules/') ? 90000 : 20000) })
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
   return res.json()
 }
@@ -64,15 +67,37 @@ async function call<T>(method: string, path: string, body?: unknown, student?: S
 type Session = { id: string; token: string }
 const SESSION_KEY = 'dao.student'
 
+let creatingSession: Promise<Session> | undefined
+
 export async function studentSession(): Promise<Session | null> {
+  const legacy = JSON.parse(sessionStorage.getItem('dao.student.v1') ?? 'null')
+  if (legacy?.id && legacy?.access_token) {
+    const session = { id: legacy.id, token: legacy.access_token }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    return session
+  }
   const stored = localStorage.getItem(SESSION_KEY)
   if (stored) return JSON.parse(stored)
   if (!live('students')) return null
-  const created = await call<{ id: string; access_token: string }>('POST', '/students', state?.universityId ? { university_id: state.universityId } : {})
-  const session = { id: created.id, token: created.access_token }
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-  return session
+  creatingSession ??= call<{ id: string; access_token: string }>('POST', '/students', state?.universityId ? { university_id: state.universityId } : {}).then(created => {
+    const session = { id: created.id, token: created.access_token }
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    return session
+  }).finally(() => { creatingSession = undefined })
+  return creatingSession
 }
+
+async function studentCall<T>(method: string, path: string, body?: unknown) {
+  const session = await studentSession()
+  if (!session) throw new Error('Connect the DAO backend first.')
+  return call<T>(method, `/students/${session.id}${path}`, body, session)
+}
+
+export type BuildingPreferences = { preferred_study_locations: string[]; preferred_gym_locations: string[] }
+export const getBuildingPreferences = () => studentCall<BuildingPreferences>('GET', '/preferences')
+export const saveBuildingPreferences = (body: BuildingPreferences) => studentCall<BuildingPreferences>('PATCH', '/preferences/buildings', body)
+export const changePlanInChat = (date: string, schedule_id: string, alternative_index: number, message: string) => studentCall<{ status: string; message: string; schedule?: ScheduleResult }>('POST', '/schedules/chat', { date, schedule_id, alternative_index, message })
+export const previewClosure = (date: string, schedule_id: string, alternative_index: number) => studentCall<ScheduleResult>('POST', '/schedules/simulate-closure', { date, schedule_id, alternative_index })
 
 const FIXTURE = 'Frontend fixture — backend forecast endpoint not connected'
 
@@ -142,13 +167,12 @@ async function getCampusEvents(date?: string): Promise<CampusEvent[]> {
   } catch { return fallback() }
 }
 
-export async function replanDay(date: string, goals: Goal[], previousScheduleId: string, reasons: string[]): Promise<ScheduleResult & { differences?: { activity_id: string; change: string; before: unknown; after: unknown }[] }> {
-  const session = live('replan') && !previousScheduleId.startsWith('local-') ? await studentSession().catch(() => null) : null
-  if (!session) return localPlan(date, goals)
-  return call<ScheduleResult>('POST', `/students/${session.id}/schedules/replan`, {
-    previous_schedule_id: previousScheduleId, reasons,
-    day: { date, timezone: 'America/New_York', alternatives: 3, travel_mode: 'WALK', allow_estimated_travel: true, allow_simulated_forecasts: true, use_default_activities: false, activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required, ...(g.event_id ? { event_id: g.event_id } : {}) })) },
-  }, session).catch(() => localPlan(date, goals))
+export async function replanDay(previous: ScheduleResult, goals: Goal[], alternative: number, reasons: string[]): Promise<ScheduleResult> {
+  if (!live('replan') || previous.student_id === 'local') return localPlan(previous.date, goals)
+  return studentCall<ScheduleResult>('POST', '/schedules/replan', {
+    previous_schedule_id: previous.id, previous_alternative_index: alternative, reasons,
+    day: previous.request ?? { date: previous.date, activities: goals, allow_estimated_travel: true, use_default_activities: false },
+  })
 }
 
 export async function getTravel(originId: string, destinationId: string) {
@@ -193,11 +217,11 @@ export async function importClasses(format: 'json' | 'ics', content: string): Pr
 }
 
 export async function buildDay(date: string, goals: Goal[]): Promise<ScheduleResult> {
-  if (!live('schedule') || localClasses(date).length) return localPlan(date, goals)
-  const session = await studentSession().catch(() => null)
-  if (!session) return localPlan(date, goals)
-  return call<ScheduleResult>('POST', `/students/${session.id}/schedules/day`, {
+  if (!live('schedule')) return localPlan(date, goals)
+  if (localClasses(date).length) throw new Error('This date has classes saved offline. Add them to DAO before building a backend plan.')
+  if (live('quickPlan')) return studentCall<ScheduleResult>('POST', '/schedules/quick-plan', { date, activities: goals })
+  return studentCall<ScheduleResult>('POST', '/schedules/day', {
     date, timezone: 'America/New_York', alternatives: 3, travel_mode: 'WALK', allow_estimated_travel: true, allow_simulated_forecasts: true, use_default_activities: false,
     activities: goals.map((g) => ({ id: g.id, title: g.title, kind: g.kind, duration_minutes: g.duration_minutes, facility_ids: g.facility_ids, required: g.required, ...(g.event_id ? { event_id: g.event_id } : {}), ...(g.earliest ? { earliest: g.earliest } : {}), ...(g.latest ? { latest: g.latest } : {}) })),
-  }, session).catch(() => localPlan(date, goals))
+  })
 }

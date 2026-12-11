@@ -131,5 +131,5 @@ def expand_meeting(payload, day, zone):
             continue
         end = utc(start) + duration
         if utc(start) < upper and end > lower:
-            result.append({'id': meeting.external_id + ':' + utc(start).isoformat(), 'title': meeting.title, 'kind': 'class', 'start': utc(start).isoformat(), 'end': end.isoformat(), 'facility_id': meeting.facility_id, 'location': meeting.location, 'fixed': True, 'course_id': meeting.course_id})
+            result.append({'id': meeting.external_id + ':' + utc(start).isoformat(), 'title': meeting.title, 'kind': meeting.kind, 'start': utc(start).isoformat(), 'end': end.isoformat(), 'facility_id': meeting.facility_id, 'location': meeting.location, 'fixed': True, 'course_id': meeting.course_id})
     return result
