@@ -75,7 +75,13 @@ def test_preference_training_filters_consent_and_never_exports_student_ids(app,c
     assert job['provenance']['contains_student_identifiers'] is False
 
 
-def test_adaption_documented_sdk_flow_is_staged_and_requires_cost_authorization(app,client,student,tmp_path):
+def staged_trainer(app,client,student,tmp_path):
+    """A PreferenceTrainer wired to an in-memory Adaption fake.
+
+    Returns the trainer and the list of remote calls it made, in order.
+    Real paid adaptation runs are recorded as ``adapt``; cost estimates as
+    ``estimate``.
+    """
     ident,headers=student
     prefs=client.get(f'/api/v1/students/{ident}/preferences',headers=headers).json()
     prefs['external_training_consent']=True
@@ -90,7 +96,7 @@ def test_adaption_documented_sdk_flow_is_staged_and_requires_cost_authorization(
         def get_status(self,dataset_id):
             return SimpleNamespace(status='succeeded',row_count=10)
         def adapt(self,dataset_id,**kwargs):
-            calls.append(('adapt',kwargs))
+            calls.append(('estimate' if kwargs.get('estimate') else 'adapt',kwargs))
             return SimpleNamespace(estimated_credits_consumed=2,run_id='adapted')
     class Scientist:
         def create(self,**kwargs):
@@ -99,6 +105,11 @@ def test_adaption_documented_sdk_flow_is_staged_and_requires_cost_authorization(
         def get(self,experiment_id):
             return SimpleNamespace(status='succeeded',best_win_rate=.8,download_available=True)
     trainer=PreferenceTrainer(Settings(database_url='sqlite://',external_training_enabled=True,artifact_dir=str(tmp_path)),app.state.sessions,client=SimpleNamespace(datasets=Datasets(),autoscientist=Scientist()))
+    return trainer,calls
+
+
+def test_adaption_documented_sdk_flow_is_staged_and_requires_cost_authorization(app,client,student,tmp_path):
+    trainer,calls=staged_trainer(app,client,student,tmp_path)
     with app.state.sessions() as session:
         job=trainer.enqueue(session,True)
     trainer.tick()
@@ -113,6 +124,45 @@ def test_adaption_documented_sdk_flow_is_staged_and_requires_cost_authorization(
     with app.state.sessions() as session:
         assert session.get(Artifact,job['id']).state=='succeeded'
     assert next(call[1] for call in calls if call[0]=='train')['idempotency_key']==job['id']
+    assert [call[0] for call in calls].count('adapt')==1
+
+
+def test_overlapping_cost_approvals_never_run_the_paid_stage_twice(app,client,student,tmp_path,monkeypatch):
+    """Regression for the TLA+ counterexample in spec/tla/TrainingJobPreFix.cfg.
+
+    Two administrators approve the same estimate at once. The interleaving is
+    forced deterministically: ``authorize_cost`` timestamps the approval
+    between its state check and its write, and the hook below lands the
+    competing approval, plus a worker tick that runs the paid ``adapt`` stage,
+    exactly there. The late approval must be refused instead of resetting the
+    stage and paying for a second run.
+    """
+    import dao.learning
+    trainer,calls=staged_trainer(app,client,student,tmp_path)
+    with app.state.sessions() as session:
+        job=trainer.enqueue(session,True)
+    trainer.tick()
+    trainer.tick()
+    real_stamp=dao.learning.stamp
+    raced=[]
+    def competing_approval_lands_first():
+        if not raced:
+            raced.append(True)
+            with app.state.sessions() as other:
+                trainer.authorize_cost(other,job['id'])
+            trainer.tick()
+            assert [call[0] for call in calls].count('adapt')==1
+        return real_stamp()
+    monkeypatch.setattr('dao.learning.stamp',competing_approval_lands_first)
+    with app.state.sessions() as session:
+        with pytest.raises(ValueError,match='not awaiting cost authorization'):
+            trainer.authorize_cost(session,job['id'])
+    assert raced
+    for _ in range(4):
+        trainer.tick()
+    with app.state.sessions() as session:
+        assert session.get(Artifact,job['id']).state=='succeeded'
+    assert [call[0] for call in calls].count('adapt')==1
 
 
 def test_reservation_explicit_authorization_idempotency_and_handoff(app,client,student,known_hours):
@@ -207,6 +257,7 @@ def test_verified_sensor_pipeline_trains_and_serves_boosted_occupancy(client,fro
     assert result['status']=='predicted'
     assert result['model_version']==trained['version']
     assert result['lower']<=result['mean']<=result['upper']
+
 
 def test_reservation_claim_rejects_a_token_that_expires_during_recheck(app,client,student,known_hours,monkeypatch,frozen_clock):
     """Regression for the TLA+ counterexample in spec/tla/ReservationPreFix.cfg.

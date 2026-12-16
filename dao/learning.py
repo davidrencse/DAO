@@ -148,7 +148,15 @@ class PreferenceTrainer:
             raise ValueError('Training job is not awaiting cost authorization')
         if not self.settings.external_training_enabled:
             raise ValueError('External training is disabled')
-        job.payload={**job.payload,'stage':'adapt','cost_authorized_at':stamp()}
-        job.state='waiting'
+        # Write with a compare-and-swap on the state that was just checked. A
+        # plain ORM write would let two overlapping approvals both pass the
+        # check; if a worker ran the paid `adapt` stage in between, the late
+        # write would reset the stage and the paid run would happen twice
+        # (TLA+ counterexample: spec/tla/TrainingJobPreFix.cfg).
+        payload={**job.payload,'stage':'adapt','cost_authorized_at':stamp()}
+        claimed=session.execute(update(Artifact).where(Artifact.id==job.id,Artifact.state=='awaiting_authorization').values(state='waiting',payload=payload).execution_options(synchronize_session=False)).rowcount
         session.commit()
+        if not claimed:
+            raise ValueError('Training job is not awaiting cost authorization')
+        session.refresh(job)
         return {'id':job.id,'state':job.state,'estimated_credits':job.payload.get('estimated_credits')}
