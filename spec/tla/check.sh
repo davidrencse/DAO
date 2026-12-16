@@ -39,4 +39,7 @@ counterexample() {  # counterexample <config> <module> <invariant>
 echo "TLA+ model checking (TLC)"
 pass           Reservation          Reservation
 counterexample ReservationPreFix    Reservation  NoClaimAfterExpiry
+pass           TrainingJob          TrainingJob
+pass           TrainingJobDisabled  TrainingJob
+counterexample TrainingJobPreFix    TrainingJob  PaidStagesRunOnce
 exit $status
