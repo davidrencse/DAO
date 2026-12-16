@@ -1,6 +1,12 @@
 name = "DaoVerify"
 version = "0.1.0"
-defaultTargets = ["DaoVerify"]
+defaultTargets = ["DaoVerify", "oracle"]
 
 [[lean_lib]]
 name = "DaoVerify"
+
+# Executable oracle used by tests/test_interval_refinement.py to
+# differentially test dao/temporal.py against the verified definitions.
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"
