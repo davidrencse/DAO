@@ -3,7 +3,8 @@
 #
 #   spec/lean/check.sh
 #
-# 1. `lake build` type-checks every proof.
+# 1. `lake build` type-checks every proof and builds the differential-testing
+#    oracle used by tests/test_interval_refinement.py.
 # 2. No source file may contain `sorry`, `admit` or a new `axiom`.
 # 3. Every headline theorem may depend only on Lean's standard axioms
 #    (propext, Classical.choice, Quot.sound).
