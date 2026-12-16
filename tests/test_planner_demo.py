@@ -11,12 +11,7 @@ def test_quick_plan_refreshes_and_simulates_without_modifying_saved_plan(app, cl
     day = '2026-12-12'
     instant = datetime(2026,12,11,16,tzinfo=timezone.utc)
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, zone=None):
-            return instant.astimezone(zone)
-
-    monkeypatch.setattr('dao.optimizer.datetime',Clock)
+    monkeypatch.setattr('dao.optimizer.now', lambda: instant)
     monkeypatch.setattr('dao.api.now',lambda:instant)
     object.__setattr__(app.state.settings,'todoist_project','fixture-project')
     object.__setattr__(app.state.settings,'todoist_token','test-placeholder')

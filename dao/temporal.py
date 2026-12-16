@@ -5,7 +5,7 @@ from dateutil import tz
 from dateutil.rrule import rrulestr
 from sqlalchemy import select
 
-from .db import Record
+from .db import Record, now
 from .schemas import ClassMeeting
 
 UTC = timezone.utc
@@ -71,7 +71,7 @@ def subtract(intervals, closures):
 
 
 def hours_for_day(session, facility, day, at=None):
-    at = at or datetime.now(UTC)
+    at = at or now()
     records = session.scalars(select(Record).where(Record.entity_id == facility.id, Record.kind == 'hours')).all()
     intervals, provenance, found, stale = [], [], False, False
     start_day, end_day = day_bounds(day, facility.timezone)

@@ -8,12 +8,7 @@ def test_chat_skips_one_occurrence_and_resolves_an_activity(client, student, kno
     monkeypatch.setattr('dao.plan_chat.now', lambda: instant)
     monkeypatch.setattr('dao.planning.now', lambda: instant)
 
-    class Clock(datetime):
-        @classmethod
-        def now(cls, zone=None):
-            return instant.astimezone(zone)
-
-    monkeypatch.setattr('dao.optimizer.datetime', Clock)
+    monkeypatch.setattr('dao.optimizer.now', lambda: instant)
     ident, headers = student
     root = f'/api/v1/students/{ident}'
     day = '2026-12-12'

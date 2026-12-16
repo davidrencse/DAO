@@ -11,12 +11,7 @@ DAY = '2026-12-12'
 
 
 def test_import_plan_choose_and_replan(client, student, known_hours, monkeypatch):
-    class Clock(datetime):
-        @classmethod
-        def now(cls, zone=None):
-            return datetime(2026,12,11,16,tzinfo=timezone.utc).astimezone(zone)
-
-    monkeypatch.setattr('dao.optimizer.datetime', Clock)
+    monkeypatch.setattr('dao.optimizer.now', lambda: datetime(2026,12,11,16,tzinfo=timezone.utc))
     ident, headers = student
     root = f'/api/v1/students/{ident}'
     items = [{'external_id':'appointment','title':'Office hours','kind':'meeting','start':f'{DAY}T11:00:00-05:00','end':f'{DAY}T12:00:00-05:00','facility_id':facility_id('bobst')}]
