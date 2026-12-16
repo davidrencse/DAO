@@ -1,0 +1,6 @@
+name = "DaoVerify"
+version = "0.1.0"
+defaultTargets = ["DaoVerify"]
+
+[[lean_lib]]
+name = "DaoVerify"
