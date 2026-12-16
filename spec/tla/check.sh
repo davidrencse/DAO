@@ -15,7 +15,8 @@ if [[ ! -f "$JAR" ]]; then
   curl -fsSL -o "$JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
 fi
 
-tlc() { java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -cleanup -config "$1.cfg" "$2.tla"; }
+# -noGenerateSpecTE: keep counterexample traces in the log, not as files.
+tlc() { java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -cleanup -noGenerateSpecTE -config "$1.cfg" "$2.tla"; }
 
 status=0
 pass() {  # pass <config> <module>
@@ -42,4 +43,5 @@ counterexample ReservationPreFix    Reservation  NoClaimAfterExpiry
 pass           TrainingJob          TrainingJob
 pass           TrainingJobDisabled  TrainingJob
 counterexample TrainingJobPreFix    TrainingJob  PaidStagesRunOnce
+pass           SourceSync           SourceSync
 exit $status

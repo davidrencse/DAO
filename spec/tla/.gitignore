@@ -1,0 +1,3 @@
+# TLC working directories and counterexample trace modules.
+states/
+*_TTrace_*
