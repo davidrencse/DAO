@@ -207,3 +207,38 @@ def test_verified_sensor_pipeline_trains_and_serves_boosted_occupancy(client,fro
     assert result['status']=='predicted'
     assert result['model_version']==trained['version']
     assert result['lower']<=result['mean']<=result['upper']
+
+def test_reservation_claim_rejects_a_token_that_expires_during_recheck(app,client,student,known_hours,monkeypatch,frozen_clock):
+    """Regression for the TLA+ counterexample in spec/tla/ReservationPreFix.cfg.
+
+    The token is valid when confirm() starts, but the provider availability
+    re-check is slow enough for the 10-minute preparation to lapse. The claim
+    must refuse to authorize, and the provider must never be contacted.
+    """
+    from dao.db import Student
+    from dao.reservations import confirm, prepare
+    from dao.schemas import ConfirmReservation, PrepareReservation
+    clock={'now':frozen_clock}
+    for module in ('dao.db','dao.reservations'):
+        monkeypatch.setattr(f'{module}.now',lambda: clock['now'])
+    class SlowAdapter:
+        submissions=0
+        checks=0
+        async def availability(self,facility,start,end,attendees=2,use_browser=False):
+            self.checks+=1
+            if self.checks==2:  # the re-check inside confirm(): time passes
+                clock['now']+=timedelta(minutes=11)
+            return {'status':'available','rooms':[{'id':'room','capacity':4}],'source_url':'https://nyu.libcal.com/reserve/dibner-group-study','checked_at':clock['now'].isoformat()}
+        async def submit(self,reservation):
+            self.submissions+=1
+            return {'state':'authentication_required'}
+    adapter=SlowAdapter()
+    with app.state.sessions() as session:
+        student_row=session.get(Student,student[0])
+        body=PrepareReservation(facility_id=facility_id('dibner'),room_id='room',start='2026-12-12T12:00:00-05:00',end='2026-12-12T13:00:00-05:00',idempotency_key='expiring-key')
+        prepared=asyncio.run(prepare(session,student_row,body,adapter))
+        approval=ConfirmReservation(authorization_token=prepared['authorization_token'],explicitly_authorized=True)
+        with pytest.raises(ValueError,match='expired'):
+            asyncio.run(confirm(session,student_row,prepared['id'],approval,adapter))
+        assert adapter.submissions==0
+        assert session.get(Reservation,prepared['id']).state=='prepared'

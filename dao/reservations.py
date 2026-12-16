@@ -200,10 +200,20 @@ async def confirm(session,student,reservation_id,request,adapter):
     availability=await adapter.availability(facility,datetime.fromisoformat(p['start']),datetime.fromisoformat(p['end']),p['attendees'])
     if not any(room['id']==p['room_id'] for room in availability['rooms']):
         raise ValueError('Availability changed or is unknown; prepare again')
-    claimed=session.execute(update(Reservation).where(Reservation.id==row.id,Reservation.state=='prepared').values(state='authorized',updated_at=stamp())).rowcount
+    # Claim the preparation with a single compare-and-swap so that exactly one
+    # concurrent confirm request reaches the provider. The claim re-checks
+    # expiry: the hours and availability checks above await the provider, and
+    # a token that was valid on entry may have expired by now. Without this
+    # predicate an expired preparation could still authorize a submission
+    # (TLA+ counterexample: spec/tla/ReservationPreFix.cfg). Both sides are
+    # UTC `datetime.isoformat()` strings, so lexical order is temporal order.
+    claimed_at=stamp()
+    claimed=session.execute(update(Reservation).where(Reservation.id==row.id,Reservation.state=='prepared',Reservation.expires_at>=claimed_at).values(state='authorized',updated_at=claimed_at)).rowcount
     session.commit()
     if not claimed:
         session.refresh(row)
+        if row.state=='prepared':
+            raise ValueError('Preparation expired; recheck availability')
         return {'id':row.id,'state':row.state}
     try:
         result=await adapter.submit(row)
