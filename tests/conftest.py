@@ -12,6 +12,30 @@ from dao.schemas import Preferences
 
 DAY='2026-12-12'
 
+# Every fixture in this suite describes the planning day ``DAY``. Without a
+# fixed reference instant the suite silently decays: once the wall clock passes
+# ``DAY`` the booking-window, "already started" and stale-event guards begin to
+# reject the fixtures and unrelated assertions fail. Pinning the clock to the
+# morning before ``DAY`` keeps every test hermetic and reproducible.
+FROZEN_NOW=datetime(2026,12,11,17,0,tzinfo=timezone.utc)
+
+# Modules that bind ``dao.db.now`` at import time (``from .db import now``) keep
+# their own reference, so each one has to be patched individually. Modules that
+# import it lazily inside a function (dao.day_inputs) resolve dao.db.now.
+CLOCK_MODULES=('dao.db','dao.api','dao.optimizer','dao.temporal','dao.events','dao.forecast','dao.ingestion','dao.maps','dao.plan_chat','dao.planning','dao.reservations')
+
+
+@pytest.fixture(autouse=True)
+def frozen_clock(monkeypatch):
+    """Pin the service clock to :data:`FROZEN_NOW` for every test.
+
+    Individual tests may still override a module's ``now`` afterwards to
+    exercise a different instant; the later ``monkeypatch.setattr`` wins.
+    """
+    for module in CLOCK_MODULES:
+        monkeypatch.setattr(f'{module}.now',lambda: FROZEN_NOW)
+    return FROZEN_NOW
+
 
 @pytest.fixture
 def app(tmp_path):

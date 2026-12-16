@@ -192,9 +192,9 @@ def test_cached_source_timestamps_do_not_get_refreshed_without_retrieval(app):
         assert row.expires_at=='2026-12-11T12:00:00+00:00'
 
 
-def test_verified_sensor_pipeline_trains_and_serves_boosted_occupancy(client):
+def test_verified_sensor_pipeline_trains_and_serves_boosted_occupancy(client,frozen_clock):
     import math
-    at=datetime.now(timezone.utc).replace(minute=0,second=0,microsecond=0)-timedelta(days=28)
+    at=frozen_clock.replace(minute=0,second=0,microsecond=0)-timedelta(days=28)
     observations=[]
     for index in range(224):
         timestamp=at+timedelta(hours=index*3)

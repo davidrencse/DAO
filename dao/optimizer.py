@@ -7,7 +7,7 @@ from ortools.sat.python import cp_model
 from sqlalchemy import select
 
 from .day_inputs import plan_inputs_revision, student_task
-from .db import Artifact, Commitment, Entity, Record, Reservation
+from .db import Artifact, Commitment, Entity, Record, Reservation, now
 from .events import discover, event_time
 from .forecast import forecast
 from .schemas import ActivityRequest, Preferences
@@ -52,7 +52,7 @@ async def optimize(session, student, request, travel, previous=None, *, closure=
     def minute(value):
         return math.ceil((utc(value)-base).total_seconds()/60)
     first = minute(datetime.combine(request.date, time(request.day_start), zone))
-    current_time = datetime.now(timezone.utc)
+    current_time = now()
     if request.date == current_time.astimezone(zone).date():
         first = max(first, minute(current_time))
     end_day = datetime.combine(request.date, time.min, zone)+timedelta(days=1) if request.day_end==24 else datetime.combine(request.date, time(request.day_end), zone)
@@ -118,7 +118,7 @@ async def optimize(session, student, request, travel, previous=None, *, closure=
                 reason = 'event_registration_requirement_unresolved'
             elif not event.get('facility_id'):
                 reason = 'event_location_unknown'
-            elif event.get('application_deadline') and event_time(event['application_deadline'])<datetime.now(timezone.utc):
+            elif event.get('application_deadline') and event_time(event['application_deadline'])<now():
                 reason = 'event_application_closed'
             else:
                 targets = [event['facility_id']]
