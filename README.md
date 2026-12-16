@@ -1,48 +1,155 @@
-# DAO Campus Planner
+# DAO — Campus Day Planner
 
-FastAPI campus intelligence service and a campus map in `web/`. See the [planner API design](docs/dao-planner-proposal.md).
+[![CI](https://github.com/davidrencse/DAO/actions/workflows/ci.yml/badge.svg)](https://github.com/davidrencse/DAO/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
+![TLA+ model checked](https://img.shields.io/badge/TLA%2B-model%20checked-5C2D91)
+![Lean 4 verified](https://img.shields.io/badge/Lean%204-verified-0F172A)
 
-Run `./run.sh`, then `cd web && npm run dev` and open the **Day planner** at `http://localhost:5317`. For a no-credential local demo, leave the service key unset and bind the backend to loopback. Deploy behind a same-origin gateway that injects the service key. The demo profile is stored in the browser tab's session storage; reloading the tab keeps it, and closing the tab can lose access to the profile.
+DAO plans a student's day around NYU's live opening hours. It combines your
+classes, tasks and goals (study, workouts, meals, events), and builds a
+timetable you can actually walk. Then it shows the timetable on a 3D map of
+the city and replans when something changes.
 
-The planner needs fresh campus hours to place flexible blocks. Run `python -m dao.cli sync` in the activated environment with your backend settings, or enable scheduled sync. Estimated walking is opt-in; missing hours or unavailable routes are not replaced with sample data.
+<p align="center">
+  <img src="docs/images/day-planner.webp" alt="A planned day: a workout at Paulson, then two fixed classes at Bobst and Kimmel, with walking legs drawn on the 3D campus map" width="100%">
+</p>
 
-Todoist uses one server-configured connection: set `DAO_TODOIST_TOKEN` and `DAO_TODOIST_PROJECT`, then restart the backend. Every device uses that same project. Refresh reads Todoist. Approving a plan with “Approve & send to Todoist” creates one plan summary in the configured project; retries reuse the same request ID.
+- **Grounded in live campus data.** Facility hours, closures and events come
+  from NYU's public sources, with provenance on every record. Unknown hours
+  are reported as unknown and never filled in with guesses.
+- **Optimized, not guessed.** A CP-SAT model places flexible activities on a
+  15-minute grid around fixed commitments, opening hours, deadlines and walking
+  time. It returns ranked alternatives and explains every omission.
+- **Safe by construction.** Reservations, paid model training and source sync
+  are specified in **TLA+** and model-checked. The interval algebra behind
+  every "is it open?" decision is **proved in Lean 4**, and differential tests
+  hold the Python implementation to those proofs.
+  See [Verification](docs/verification.md).
 
-## Run
+## Contents
+
+- [Screenshots](#screenshots)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Architecture](#architecture)
+- [API](#api)
+- [Verification](#verification)
+- [Data sources and integration status](#data-sources-and-integration-status)
+- [Project layout](#project-layout)
+- [Contributing](#contributing)
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![City view with the live events list](docs/images/city-and-events.webp) | ![NYU buildings with simulated occupancy and walking times](docs/images/campus-buildings.webp) |
+| **City and events.** Live NYU and community events, grouped by day and pinned on the map. | **Campus buildings.** NYU facilities by campus and type, labelled with simulated occupancy and walking time. |
+| ![Plan A built around two classes](docs/images/day-planner.webp) | ![Interactive OpenAPI reference](docs/images/api-reference.webp) |
+| **Day planner.** Alternatives A/B/C around fixed classes, with walking legs, `.ics` export, closure simulation and replanning. | **API reference.** Versioned OpenAPI 3.1 contract served at `/docs`. |
+
+## Quick start
+
+**Prerequisites:** [uv](https://docs.astral.sh/uv/), Node.js 20.19+ and
+Python 3.11+ (uv can install it).
 
 ```bash
+# 1. Backend dependencies (locked)
 uv sync --frozen --extra learning --extra browser --extra pdf --extra test
 PLAYWRIGHT_BROWSERS_PATH=.playwright .venv/bin/python -m playwright install chromium
+
+# 2. Fetch live NYU hours and events, train the development model,
+#    and generate a sample day (writes only the local database)
+.venv/bin/python -m dao.cli demo
+
+# 3. Run the API on http://127.0.0.1:8010 (docs at /docs)
 ./run.sh
+
+# 4. In another terminal, run the planner on http://localhost:5317
+cd web && npm ci && npm run dev
 ```
 
-The server listens at `http://127.0.0.1:8010`; interactive API documentation is at `/docs` and the versioned contract is at `/openapi.json`. `run.sh` loads the private, ignored `.env`. Use `.env.example` when configuring another installation. Set both service and administrator keys before exposing the service through a network gateway. Student endpoints also require the `X-Student-Token` returned once by `POST /api/v1/students`.
+Open **Plan**, drop a class schedule (`.ics`, `.csv` or JSON) into **Uploads**,
+and press **Build my day**.
+
+The planner needs fresh campus hours to place flexible blocks. Run
+`python -m dao.cli sync` again, or set `DAO_SYNC_ENABLED=true` to refresh
+hourly (use a single application worker for the embedded scheduler). The
+browser keeps its demo profile in session storage: reloading the tab keeps
+it, closing the tab can lose it.
+
+### Run the checks
 
 ```bash
-set -a
-source .env
-set +a
-.venv/bin/python -m dao.cli demo
-.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -q   # backend test suite
+spec/tla/check.sh               # TLA+ model checking (Java 17+)
+spec/lean/check.sh              # Lean 4 proofs (elan)
+cd web && npm run typecheck     # frontend types
 ```
 
-`demo` synchronizes public NYU hours and events, trains a reproducible development congestion model, imports a clearly named example class, and generates three daily schedules. It opts into approximate walking estimates. It writes only the local development database and model files. `sync` and `train-development` are available as separate CLI commands.
+## Configuration
 
-## Pipeline
+`run.sh` loads a private, git-ignored `.env`. Copy `.env.example` to start.
+Every integration is optional, and the service is fully usable without
+credentials.
 
-- `ingestion.py`: approved public source registry, robots checks, crawl delays, bounded responses, retries, caching, idempotent updates, provenance, expiry, and source health. A failed sync retains the last successful records. APScheduler can refresh hourly with `DAO_SYNC_ENABLED=true`; run one application worker for the embedded scheduler.
-- `db.py`, `catalog.py`: SQLAlchemy storage for university-scoped entities, aliases, operational records, commitments, profiles, feedback, reservations, schedules, models, jobs, and provider budgets. SQLite is the development default. PostgreSQL uses the `postgres` dependency extra and a `postgresql+psycopg://` URL. Coordinates are portable numeric columns; native PostGIS geometry indexes and database migration tooling are not included yet.
-- `temporal.py`, `imports.py`: date-specific opening intervals, closures, overnight hours, timezone and daylight-saving handling, recurring academic commitments and exceptions. Class imports accept JSON, CSV, ICS, a deterministic plain-text format, and PDF text extraction. Ambiguous records require review and imports are idempotent. The text format is `course|title|ISO start|ISO end|location|optional RRULE`. Detached ICS overrides are reported for review.
-- `forecast.py`: reproducible synthetic data, seasonal beta baselines, decayed Bayesian observation updates, temporal holdout metrics, and optional LightGBM training/inference after 200 verified labels. Development forecasts remain labeled `simulated`, including when user observations update their prior. Wait-time and delay conversions are explicitly simulated assumptions. The boosted occupancy model uses hour and weekday; richer generated features are retained for later training.
-- `maps.py`: Places New, place details including current/special hours, geocoding, and Routes matrices. Database-backed request-unit and conservative cost allowances bound requests. Google content caching is disabled. Seed coordinates and local walking times are approximate. Cross-campus routes and transit remain unknown without Google credentials. Official campus hours drive schedule feasibility.
-- `events.py`: normalized public events, semantic TF-IDF matching, category classification, duplicate detection, eligibility and deadline checks, and commitment/travel compatibility.
-- `optimizer.py`: single-worker CP-SAT optimization with a 15-minute grid, fixed classes and confirmed reservations, opening intervals, eligibility, deadlines, reservation requirements, walking limits, transition buffers, and route feasibility. A circuit connects consecutive activities. Alternatives include objective values, bounds, omissions, and input assumptions. Replanning penalizes disruption and returns structured changes while preserving fixed activities. Transit legs are revalidated at their proposed departure times.
-- `learning.py`: online category preference updates, consent-filtered exports without student identifiers, offline evaluation, persistent training-job stages, and the Adaption SDK Adaptive Data → AutoScientist pipeline. Jobs first obtain a cost estimate and require an administrator to authorize that concrete estimate. Ambiguous remote failures require reconciliation rather than automatic resubmission. External training is disabled by default. New checkpoints are not promoted into recommendations without evaluation; local ranking remains available.
-- `reservations.py`: public Bobst/Dibner room discovery, Playwright read-only availability fallback, booking-window/capacity checks, idempotent preparation, expiring authorization tokens, and an explicit authentication/submission handoff. No booking or cancellation is claimed complete without provider verification. NYU NetID credentials are never collected by this service.
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `DAO_DATABASE_URL` | SQLAlchemy URL. SQLite for development; `postgresql+psycopg://…` with the `postgres` extra. | `sqlite:///./data/dao.db` |
+| `DAO_API_KEY`, `DAO_ADMIN_KEY` | Service and administrator keys. **Set both before exposing the service.** | unset (loopback demo) |
+| `DAO_SYNC_ENABLED` | Hourly background sync of public sources. | `false` |
+| `DAO_GOOGLE_MAPS_KEY` | Places, geocoding, transit routing and photorealistic tiles. Bounded by `DAO_MAPS_DAILY_UNITS` and `DAO_MAPS_DAILY_BUDGET_USD`. | unset (estimated walking only) |
+| `DEEPSEEK_API_KEY` | Natural-language plan interpretation. Every request needs explicit consent. | unset (deterministic parser) |
+| `ADAPTION_API_KEY`, `DAO_EXTERNAL_TRAINING_ENABLED` | External preference training. Paid stages also require administrator cost approval. | unset / `false` |
+| `DAO_TODOIST_TOKEN`, `DAO_TODOIST_PROJECT` | One server-wide Todoist project for task import and plan export. | unset |
+| `DAO_LIBCAL_TOKEN` | Authorized LibCal API access. | unset (public pages) |
 
-## API groups
+**Deployment.** Put the API behind a same-origin gateway that injects the
+service key; never ship keys in the browser bundle. Student endpoints also
+require the `X-Student-Token` returned once by `POST /api/v1/students`.
 
-All routes below use `/api/v1`; see `/docs` for request and response schemas.
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Sources["Public sources"]
+    LC[NYU LibCal hours]
+    RC[NYU recreation hours]
+    EV[Library, Engage and Luma events]
+  end
+  subgraph Backend["FastAPI service (dao/)"]
+    ING[ingestion<br/>robots, retries, provenance]
+    DB[(SQLAlchemy store)]
+    TMP[temporal<br/>hours, closures, recurrence]
+    OPT[optimizer<br/>CP-SAT, 15-min grid]
+    FC[forecast<br/>Bayesian occupancy]
+    RES[reservations<br/>prepare and confirm handoff]
+    LRN[learning<br/>preference training]
+  end
+  WEB[React + three.js planner<br/>web/]
+  Sources --> ING --> DB
+  DB --> TMP --> OPT
+  FC --> OPT
+  TMP --> RES
+  WEB <-->|/api/v1| Backend
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `ingestion.py` | Approved source registry, robots checks, crawl delays, bounded responses, retries, caching and idempotent upserts. A failed sync keeps the last good data and marks the source `degraded`. |
+| `db.py`, `catalog.py` | University-scoped entities, aliases, operational records, commitments, profiles, feedback, reservations, schedules, models, jobs and provider budgets. |
+| `temporal.py`, `imports.py` | Date-specific opening intervals, closures, overnight hours, time zones, daylight saving, and recurring classes with exceptions. Imports JSON, CSV, ICS, a line format (`course\|title\|start\|end\|location\|RRULE`) and PDF text. Ambiguous records go to review. |
+| `optimizer.py` | Single-worker CP-SAT model with fixed commitments, opening intervals, eligibility, deadlines, walking limits and transition buffers. Returns alternatives with objective values, omissions and assumptions. Replanning penalizes disruption and returns a structured diff. |
+| `forecast.py` | Reproducible seasonal beta baselines with decayed Bayesian updates. Uses LightGBM once 200 verified labels exist. Development forecasts are always labelled `simulated`. |
+| `maps.py` | Google Places, geocoding and route matrices within database-enforced daily budgets. Without credentials, walking is estimated and cross-campus transit is unknown. |
+| `events.py` | Normalized events, TF-IDF matching, categories, de-duplication, eligibility and deadline checks. |
+| `planning.py`, `plan_chat.py`, `day_inputs.py` | Plain-language goals, chat replanning, tasks, daily plans and iCalendar export. |
+| `reservations.py` | Bobst and Dibner room discovery, read-only availability, idempotent preparation, expiring one-time tokens and an explicit NetID handoff. Never claims a booking without provider verification. |
+| `learning.py` | Consented feedback, offline evaluation and the staged Adaption pipeline with administrator cost approval. Ambiguous remote failures need reconciliation and are never resubmitted. |
+
+## API
+
+All routes are under `/api/v1`. The live, versioned contract is at
+`/openapi.json` and `/docs`.
 
 | Group | Routes |
 | --- | --- |
@@ -51,20 +158,89 @@ All routes below use `/api/v1`; see `/docs` for request and response schemas.
 | Predictions | `/facilities/{id}/forecasts`, `/peak-hours`, `/observations` |
 | Geography | `/travel-times`, `/travel-matrix`, `/places`, `/geocode` |
 | Events | `/events`, `/events/import`, `/students/{id}/event-recommendations` |
-| Academics | `/students/{id}/classes`, `/classes/import`, `/classes/interpret` |
+| Commitments and tasks | `/students/{id}/commitments`, `/classes`, `/tasks`, `/tasks/import/todoist` |
+| Planning | `/students/{id}/schedules/day`, `/quick-plan`, `/chat`, `/replan`, `/simulate-closure`, `/assistant/plan` |
+| Daily plans | `/students/{id}/daily-plans/{day}`, `/calendar.ics` |
 | Preferences | `/students`, `/students/{id}/preferences`, `/feedback` |
-| Scheduling | `/students/{id}/schedules/day`, `/schedules/replan` |
-| Reservations | `/study-rooms/availability`, `/students/{id}/reservations/prepare`, `/{reservation_id}/confirm`, `/{reservation_id}` |
-| Administration | `/sources/health`, `/sources/sync`, `/sources/authorized-sensor/observations`, `/models/evaluation`, `/models/congestion/train-development`, `/models/congestion/{id}/train`, `/models/preferences/train`, `/models/preferences/jobs/{id}`, `/integrations/status` |
+| Reservations | `/study-rooms/availability`, `/students/{id}/reservations/prepare`, `/{reservation_id}/confirm` |
+| Administration | `/sources/health`, `/sources/sync`, `/models/*`, `/integrations/status` |
 
-Flexible activities must name known facilities or use a supported facility kind. Set `required=true` when omission should make a request infeasible. Unknown hours and routes are excluded. Estimated walking times require `allow_estimated_travel=true`. Registration-gated events require a confirmed integration before scheduling. Fixed commitments are preserved even when a facility subsequently closes; the user must resolve changes to those commitments.
+**Scheduling rules.** Flexible activities must name known facilities or a
+supported facility kind. `required: true` makes an omission infeasible rather
+than optional. Facilities with unknown hours, and unknown routes, are excluded.
+Estimated walking needs `allow_estimated_travel: true`. Fixed commitments are
+never moved, even if their facility closes later; the student resolves those
+conflicts.
 
-## Verified sources and remaining integrations
+## Verification
 
-Live synchronization has been exercised against [NYU LibCal hours](https://nyu.libcal.com/api_hours_grid.php?iid=1287&format=json&weeks=4), [NYU recreation hours](https://gonyuathletics.com/sports/2026/8/13/nyu-athletics-facilities-hours-access-updated.aspx), and [NYU library events](https://nyu.libcal.com/ical_subscribe.php?cid=1564). Bobst general study uses the published **Floors Mezzanine–10 including stacks** schedule; the unset parent schedule is not treated as all-day access. Scope is included in provenance.
+| Check | Scope | Result |
+| --- | --- | --- |
+| `pytest` | 53 tests: API, planner, importers, time zones, ingestion, learning, reservations, refinement | all pass, with a fixed test clock |
+| TLA+ / TLC | Reservation confirm, training pipeline and source sync, with concurrent actors, crashes and a moving clock | 6 models, up to 100k states each |
+| Lean 4 | `merge`, `subtract`, containment check and day clipping | proved; standard axioms only |
+| Refinement | Python against the Lean statements and the compiled Lean oracle | 6,000 differential queries agree |
+| Smoke test | Live server, live NYU data, all API groups over HTTP | 24/24 steps |
 
-NYU Engage and Luma have public JSON-LD adapters and report degraded status when validated public data is inaccessible; authorized feeds can be imported through the event import endpoint. Dining, transportation, MakerSpace equipment availability, weather enrichment, university academic calendars, and authenticated portal adapters still need source-specific integrations. Their entity/record types are supported, but live conditions are not fabricated. LibCal browser mode verified 27 Bobst individual rooms available for December 12, 2026, 12:00–13:00 America/New_York; this is a timestamped observation, not a continuing guarantee. The plain HTTP availability endpoint returned 403. No reservation was submitted. Evidence is stored in `data/room-availability-evidence.json`. Autonomous booking submission remains disabled. Google credentials were not supplied, so live Google routing has not been exercised. PostgreSQL/PostGIS has not been integration-tested.
+Model checking found two real concurrency defects, both now fixed with
+regression tests:
 
-The Adaption integration follows its [Adaptive Data](https://docs.adaptionlabs.ai/adaptive-data-quickstart/) and [AutoScientist](https://docs.adaptionlabs.ai/autoscientist-quickstart/) SDK flows. Credential connectivity was verified for Adaption and DeepSeek; no paid training run or student-data transfer was performed. DeepSeek schedule interpretation requires explicit per-request consent and always returns a reviewable draft before deterministic import.
+1. **Expired reservation tokens could authorize a booking.** `confirm()` checked
+   expiry before awaiting the provider, and its claim didn't re-check it.
+2. **Overlapping cost approvals could pay for training twice.**
+   `authorize_cost()` used a read-check-write instead of a compare-and-swap.
 
-Verification: 22 tests passed, installed dependency compatibility passed, PostgreSQL DDL compiled for all nine tables, and a real HTTP smoke run generated three schedules. `data/vertical-slice-evidence.json` and `data/test-results.txt` contain local verification results. PostgreSQL service behavior and paid external model training remain unverified.
+Details, counterexamples and limits: [docs/verification.md](docs/verification.md).
+
+## Data sources and integration status
+
+**Live and exercised.** Synchronization runs against
+[NYU LibCal hours](https://nyu.libcal.com/api_hours_grid.php?iid=1287&format=json&weeks=4),
+[NYU recreation hours](https://gonyuathletics.com/sports/2026/8/13/nyu-athletics-facilities-hours-access-updated.aspx)
+and [NYU library events](https://nyu.libcal.com/ical_subscribe.php?cid=1564).
+Bobst general study uses the published **Floors Mezzanine–10 including
+stacks** schedule; the unset parent schedule is never treated as all-day
+access. Public LibCal room availability is read without signing in; no
+reservation is ever submitted for you.
+
+**Adapters with graceful degradation.** NYU Engage and Luma read public
+JSON-LD and report `degraded` when validated data is unavailable. Authorized
+feeds can be imported through `/events/import`.
+
+**Not yet integrated.** Dining, transportation, MakerSpace equipment,
+weather, academic calendars and authenticated portals. Their record types
+exist, but live conditions are never fabricated. Autonomous booking is
+disabled. Live Google routing and PostgreSQL/PostGIS have not been
+integration-tested.
+
+**External models.** The Adaption integration follows the
+[Adaptive Data](https://docs.adaptionlabs.ai/adaptive-data-quickstart/) and
+[AutoScientist](https://docs.adaptionlabs.ai/autoscientist-quickstart/) SDK
+flows. No paid training run or student-data transfer has been performed.
+DeepSeek interpretation requires per-request consent and returns a reviewable
+draft before any deterministic import.
+
+## Project layout
+
+```
+dao/                FastAPI service (see Architecture)
+web/                React + three.js planner (Vite)
+spec/tla/           TLA+ specifications, TLC configs and check.sh
+spec/lean/          Lean 4 proofs, differential-testing oracle and check.sh
+tests/              pytest suite, including refinement tests
+scripts/            smoke_test.py: end-to-end HTTP check of a live server
+docs/               API design proposal, verification guide, screenshots
+data/               development database, models and evidence files
+```
+
+## Contributing
+
+- Branch from `main` and open a pull request. CI must pass: backend tests,
+  web build, TLC and Lean.
+- Use [Conventional Commits](https://www.conventionalcommits.org/)
+  (`feat(planner): …`, `fix(reservations): …`, `spec(tla): …`). Explain *why*
+  in the body.
+- If you change `reservations.py`, `learning.py` or `ingestion.py`, update the
+  matching TLA+ model. If you change the interval helpers in `temporal.py`,
+  keep `spec/lean` and the refinement tests in step.
+- Never commit `.env` or other credentials.
